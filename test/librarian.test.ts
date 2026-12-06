@@ -1,0 +1,451 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { makeFixture, NOW, PROJECT, type Fixture } from "./fixture.ts";
+
+// The fixture's folders must be in the environment before any module reads it.
+const fx: Fixture = makeFixture();
+process.env.AGENT_LIBRARIAN_HOME = fx.home;
+process.env.AGENT_LIBRARIAN_CLAUDE_HOME = fx.claudeHome;
+process.env.AGENT_LIBRARIAN_DATA = fx.dataDir;
+process.env.AGENT_LIBRARIAN_CONFIG = fx.configPath;
+
+const api = await import("../src/api.ts");
+const { parseFrontmatter } = await import("../src/frontmatter.ts");
+const { extractRefs, extractLinks } = await import("../src/memory.ts");
+const { cliHeads, toolKeys } = await import("../src/transcripts.ts");
+const { removeIndexEntries, readFlags, readLedger, withDescription, archivedNotes } = await import("../src/librarian.ts");
+const { buildRepoIndex, classifyPaths, similarPairs } = await import("../src/checks.ts");
+const { intentOf } = await import("../src/catalog.ts");
+const { resolveProjectPath } = await import("../src/config.ts");
+const { inventory } = await import("../src/sources.ts");
+
+const cfg = api.loadConfig();
+const findings = (check: string) => api.findingsFor(cfg, { project: PROJECT, check });
+const files = (check: string) => findings(check).map((f) => f.file).sort();
+
+/** Write a note as if it had last been edited the day before the fixture's "now". */
+const writeAged = (path: string, text: string) => {
+  writeFileSync(path, text);
+  const t = new Date(+NOW - 86_400_000);
+  utimesSync(path, t, t);
+};
+
+beforeAll(async () => {
+  await api.scan(cfg, { now: NOW });
+});
+afterAll(() => rmSync(fx.home, { recursive: true, force: true }));
+
+describe("frontmatter", () => {
+  test("reads nested metadata even when the key has trailing space or a carriage return", () => {
+    const fm = parseFrontmatter("---\nname: a\nmetadata: \r\n  type: project\r\n  originSessionId: s1\n---\nbody\n");
+    expect(fm.has).toBe(true);
+    expect(fm.data.metadata).toEqual({ type: "project", originSessionId: "s1" });
+    expect(fm.body).toBe("body\n");
+  });
+  test("reads quoted values and folded blocks", () => {
+    const fm = parseFrontmatter('---\nname: "a: b"\ndescription: >\n  line one\n  line two\ntype: reference\n---\nx');
+    expect(fm.data).toMatchObject({ name: "a: b", description: "line one line two", type: "reference" });
+  });
+  test("a file with no frontmatter is all body", () => {
+    expect(parseFrontmatter("just text")).toMatchObject({ has: false, body: "just text", bodyOffset: 0 });
+  });
+});
+
+describe("references and links", () => {
+  test("extracts pull requests, tickets, commits, paths and dates, and skips look-alikes", () => {
+    const r = extractRefs("Fixed in #1234 (see /pull/99) for ACME-7, build `223f5b06c`, file `src/a/b.ts:12`, on 2026-10-13. Not tickets: UTF-8, SHA-256. Not a PR: #12.");
+    expect(r.prs).toEqual([1234, 99]);
+    expect(r.tickets).toEqual(["ACME-7"]);
+    expect(r.shas).toEqual(["223f5b06c"]);
+    expect(r.paths).toEqual(["src/a/b.ts"]);
+    expect(r.dates).toEqual(["2026-10-13"]);
+  });
+  test("extracts markdown and wiki links", () => {
+    expect(extractLinks("[x](a.md), [y](b.md#h), [[some-note]], [web](https://e.com/x.md)")).toEqual({ mdLinks: ["a.md", "b.md"], wikiLinks: ["some-note"] });
+  });
+});
+
+describe("transcript reduction", () => {
+  test("keeps command names and one subcommand, never arguments", () => {
+    const heads = cliHeads("cd repo && acme test --watch | head -5; TOKEN=secret gh pr view 1200");
+    expect(heads.sort()).toEqual(["acme", "acme test", "gh", "gh pr", "head"]);
+    expect(heads.join(" ")).not.toContain("secret");
+  });
+  test("ignores heredoc bodies and quoted text", () => {
+    expect(cliHeads("python3 - <<'EOF'\nimport os; rm = 1\nEOF\necho \"git push; rm -rf x\"")).toEqual(["python3"]);
+  });
+  test("maps tool calls to catalog keys", () => {
+    expect(toolKeys("mcp__tracker__get_issue", {})).toEqual(["mcp:tracker", "mcp:tracker/get_issue"]);
+    expect(toolKeys("Skill", { skill: "unit-testing" })).toEqual(["tool:Skill", "skill:unit-testing"]);
+    expect(toolKeys("Agent", { subagent_type: "Explore" })).toEqual(["tool:Agent", "agent:Explore"]);
+  });
+});
+
+describe("project path resolution", () => {
+  test("rebuilds a path from Claude's lossy folder name", () => {
+    const key = fx.repo.replace(/[/.]/g, "-");
+    expect(resolveProjectPath(key)).toBe(fx.repo);
+  });
+});
+
+describe("audit checks on the fixture", () => {
+  test("types and provenance are read from every note", () => {
+    const s = api.status(cfg, NOW).projects.find((p) => p.project === PROJECT)!;
+    expect(s.notes).toBe(10);
+    // The note without frontmatter still gets a type, from its filename.
+    expect(s.byType).toEqual({ reference: 7, project: 2, feedback: 1 });
+    expect(files("structure.no-frontmatter")).toEqual(["reference_bare.md"]);
+    // The bare note has no origin, no evidence and no date: nothing to trace.
+    expect(s.grades.D).toBe(1);
+  });
+  test("provenance joins frontmatter, transcript and prompt history", () => {
+    const n = api.noteInfo(cfg, "reference_cache_key.md", { project: PROJECT, now: NOW })!;
+    expect(n.provenance.grade).toBe("A");
+    expect(n.provenance.origin).toMatchObject({ session: "sess-a", confidence: "recorded" });
+    expect(n.provenance.sessionTitle).toBe("Trace the cache key");
+    expect(n.provenance.trigger?.text).toContain("always check the cache key");
+    expect(n.provenance.writes).toHaveLength(1);
+    expect(n.provenance.lastDated).toBe("2026-11-20");
+  });
+  test("a path that left the repo is stale; a path that exists is not", () => {
+    expect(files("stale.missing-path")).toEqual(["reference_flaky_test.md"]);
+    expect(findings("stale.missing-path")[0]!.severity).toBe("high");
+  });
+  test("in a git repo only a path history knew counts as code that left; a path the note calls deleted is skipped", () => {
+    const root = mkdtempSync(join(tmpdir(), "librarian-git-"));
+    const git = (...args: string[]) => Bun.spawnSync(["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { stdout: "ignore", stderr: "ignore" });
+    try {
+      git("init", "-q");
+      mkdirSync(join(root, "src"), { recursive: true });
+      writeFileSync(join(root, "src/kept.ts"), "1\n");
+      writeFileSync(join(root, "src/gone.ts"), "1\n");
+      writeFileSync(join(root, "src/removed.ts"), "1\n");
+      git("add", "-A");
+      git("commit", "-qm", "add");
+      git("rm", "-q", "src/gone.ts", "src/removed.ts");
+      git("commit", "-qm", "remove");
+      const repo = buildRepoIndex(root);
+      const body = "The handler is in `src/gone.ts`.\nA scratch file `src/never.ts` sat next to it.\n`src/removed.ts` was deleted in the cleanup.\n";
+      const r = classifyPaths(["src/kept.ts", "src/gone.ts", "src/never.ts", "src/removed.ts"], repo, body);
+      expect(r.missingCode).toEqual(["src/gone.ts"]);
+      expect(r.missingLocal).toEqual(["src/never.ts"]);
+      expect(r.checked).toBe(4);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  test("a removed worktree marks finished work, separately from moved code", () => {
+    expect(files("stale.worktree-gone")).toEqual(["project_launch.md"]);
+    const r = classifyPaths([".claude/worktrees/launch", "src/here.ts", "/api/v2/users"], { root: fx.repo, topLevel: new Set([".claude", "src"]), ignored: () => new Set() });
+    expect(r).toMatchObject({ checked: 2, goneWorktrees: [".claude/worktrees/launch"], missingCode: [] });
+  });
+  test("old notes that speak in the present tense are flagged, by type-specific age", () => {
+    expect(files("stale.volatile-language")).toEqual(["project_launch.md"]);
+    expect(files("stale.age")).toEqual(["project_launch.md", "project_orphan.md", "reference_flaky_test.md"]);
+  });
+  test("a note nothing links to is an orphan", () => {
+    expect(files("structure.orphan")).toEqual(["project_orphan.md"]);
+  });
+  test("near-identical notes are duplicates", () => {
+    expect(files("duplicate.near")).toEqual(["reference_importer_a.md", "reference_importer_b.md"]);
+    expect(similarPairs(["alpha beta gamma delta", "alpha beta gamma delta", "unrelated words entirely here"], 0.9)).toHaveLength(1);
+  });
+  test("two notes on one subject that do not cite each other are nominated for a contradiction read", () => {
+    const c = findings("contradiction.candidate");
+    expect(c.map((f) => f.file).sort()).toEqual(["reference_retry_limit.md", "reference_retry_limit_v2.md"]);
+    expect(c.find((f) => f.file === "reference_retry_limit.md")!.detail).toContain("may supersede");
+    expect(files("contradiction.self-correction")).toEqual(["reference_retry_limit_v2.md"]);
+  });
+  test("the review queue ranks the most suspect first and protects notes touched this week", () => {
+    const q = api.queue(cfg, { project: PROJECT, top: 20, now: NOW });
+    expect(q[0]!).toMatchObject({ file: "reference_flaky_test.md", action: "verify-against-code" });
+    expect(q.find((i) => i.file === "project_launch.md")!.action).toBe("distill-or-archive");
+    // Touched nine days ago, so still queued; a note touched this week would be held at "keep".
+    expect(q.find((i) => i.file === "index_queue.md")).toBeUndefined();
+    expect(q.find((i) => i.file === "reference_importer_a.md")!.action).toBe("merge");
+  });
+});
+
+describe("recall and the pre-write check", () => {
+  test("a hit carries its age, grade and cautions", () => {
+    const hits = api.recall(cfg, "widget test fails alone", { project: PROJECT, now: NOW });
+    expect(hits[0]!.file).toBe("reference_flaky_test.md");
+    expect(hits[0]!.ageDays).toBe(186);
+    expect(hits[0]!.cautions.join(" ")).toContain("stale.missing-path");
+  });
+  test("a draft about a subject already on file is pointed at the existing note", () => {
+    const res = api.checkDraft(cfg, "The queue now retries a job 7 times after #1410.", { project: PROJECT, now: NOW });
+    expect(res.related.map((r) => r.file)).toContain("reference_retry_limit.md");
+    expect(res.advice).toContain("do not write a second version");
+  });
+  test("a draft about something new is cleared to be written", () => {
+    expect(api.checkDraft(cfg, "Zebra crossings xylophone quartz.", { project: PROJECT, now: NOW }).advice).toContain("Nothing on file");
+  });
+  test("past prompts are searchable, and standing rules with no note after them are surfaced", () => {
+    expect(api.recallPrompts(cfg, "importer retry")[0]!.session).toBe("sess-a");
+    const unsaved = api.unsavedLessons(cfg, { now: NOW, sinceDays: 60 });
+    // The 09:00 rule was followed by a memory write within the hour; the 11:00 one was not.
+    expect(unsaved.map((u) => u.text)).toEqual(["no, never retry the importer more than once"]);
+  });
+});
+
+describe("index editing", () => {
+  const index = "- Build: [cache key](reference_cache_key.md), [flaky `test` (old)](reference_flaky_test.md), [launch](project_launch.md)\n- Queue: see [index_queue.md](index_queue.md)\n- Only: [solo](solo.md)\n- [listed](listed.md) — a described entry\n";
+  test("removes an entry from the middle of a dense line and keeps the rest", () => {
+    const r = removeIndexEntries(index, "reference_flaky_test.md");
+    expect(r.removed).toEqual(["[flaky `test` (old)](reference_flaky_test.md)"]);
+    expect(r.text).toContain("- Build: [cache key](reference_cache_key.md), [launch](project_launch.md)");
+  });
+  test("removes first and last entries without leaving stray commas", () => {
+    expect(removeIndexEntries(index, "reference_cache_key.md").text).toContain("- Build: [flaky `test` (old)](reference_flaky_test.md), [launch](project_launch.md)");
+    expect(removeIndexEntries(index, "project_launch.md").text).toContain("(reference_flaky_test.md)\n");
+  });
+  test("drops a line that the removal leaves empty, and whole list items", () => {
+    expect(removeIndexEntries(index, "solo.md").text).not.toContain("Only:");
+    expect(removeIndexEntries(index, "listed.md").text).not.toContain("described entry");
+  });
+  test("leaves a file with no such entry untouched", () => {
+    expect(removeIndexEntries(index, "nope.md")).toEqual({ text: index, removed: [] });
+  });
+});
+
+describe("decisions are logged, reversible and need a reason", () => {
+  test("a decision without a reason is refused", () => {
+    expect(() => api.decide(cfg, { project: PROJECT, file: "project_orphan.md", action: "archive", reason: " ", by: "test" })).toThrow("needs a reason");
+  });
+  test("archive moves the note out, unlinks it, backs up first, and restore brings it back", () => {
+    api.decide(cfg, { project: PROJECT, file: "project_launch.md", action: "archive", reason: "release shipped", evidence: "#1300 merged", by: "test", now: NOW });
+    const dry = api.applyDecisions(cfg, PROJECT, { dryRun: true, now: NOW });
+    expect(dry.applied).toHaveLength(1);
+    expect(existsSync(join(fx.memory, "project_launch.md"))).toBe(true);
+
+    const res = api.applyDecisions(cfg, PROJECT, { now: NOW });
+    expect(res.backup && existsSync(res.backup)).toBe(true);
+    expect(existsSync(join(fx.memory, "project_launch.md"))).toBe(false);
+    expect(existsSync(res.applied[0]!.archivedTo!)).toBe(true);
+    expect(readFileSync(join(fx.memory, "MEMORY.md"), "utf8")).toContain("- Build: [cache key](reference_cache_key.md), [flaky test](reference_flaky_test.md)\n");
+    expect(api.pendingDecisions(cfg, PROJECT)).toHaveLength(0);
+
+    const back = api.restoreNote(cfg, PROJECT, "project_launch.md", NOW);
+    expect(existsSync(back.restoredTo)).toBe(true);
+    expect(back.formerIndexEntries["MEMORY.md"]).toEqual(["[old launch](project_launch.md)"]);
+    expect(readLedger(cfg).map((e) => e.event)).toEqual(["decide", "apply", "restore"]);
+  });
+  test("distill needs lessons or a target; merge needs a target that exists", () => {
+    const base = { project: PROJECT, reason: "work is over", by: "test" };
+    expect(() => api.decide(cfg, { ...base, file: "project_orphan.md", action: "distill" })).toThrow("needs the lessons");
+    expect(() => api.decide(cfg, { ...base, file: "project_orphan.md", action: "distill", lessons: [{ text: "x", alreadyIn: "reference_cache_key.md" }] })).toThrow("needs the lessons");
+    expect(() => api.decide(cfg, { ...base, file: "project_orphan.md", action: "merge" })).toThrow("needs the other note");
+    expect(() => api.decide(cfg, { ...base, file: "project_orphan.md", action: "merge", other: "nope.md" })).toThrow("No such note");
+  });
+  test("distill rewrites the note in place with its lessons, keeps its links, and restore swaps the full text back", () => {
+    const path = join(fx.memory, "project_big_log.md");
+    writeAged(path, `---\nname: big-log\ndescription: Running log of the importer work\nmetadata:\n  type: project\n---\n\n${"Day by day: tried a thing, reverted it, tried another.\n".repeat(40)}`);
+    const before = readFileSync(path, "utf8");
+    const index = readFileSync(join(fx.memory, "MEMORY.md"), "utf8");
+    api.decide(cfg, {
+      project: PROJECT, file: "project_big_log.md", action: "distill", reason: "The work shipped.", evidence: "#1300 merged", by: "test", now: NOW,
+      description: 'Lessons from the importer work: "retry once"',
+      lessons: [{ text: "The importer retries once." }, { text: "Check the cache key first.", alreadyIn: "reference_cache_key.md" }],
+    });
+    expect(api.applyDecisions(cfg, PROJECT, { dryRun: true, now: NOW }).applied[0]).toMatchObject({ wrote: "project_big_log.md", indexes: {} });
+    expect(readFileSync(path, "utf8")).toBe(before);
+
+    const res = api.applyDecisions(cfg, PROJECT, { now: NOW });
+    const after = readFileSync(path, "utf8");
+    expect(after.startsWith("---\nname: big-log\n")).toBe(true);
+    expect(parseFrontmatter(after).data.description).toBe('Lessons from the importer work: "retry once"');
+    expect((parseFrontmatter(after).data.metadata as Record<string, string>).type).toBe("project");
+    expect(after).toContain("> Distilled 2026-12-04 from a ");
+    expect(after).toContain("> Checked against: #1300 merged");
+    expect(after).toContain("\n- The importer retries once.\n");
+    expect(after).toContain("- [reference_cache_key.md](reference_cache_key.md): Check the cache key first.");
+    expect(after.length).toBeLessThan(before.length);
+    expect(readFileSync(res.applied[0]!.archivedTo!, "utf8")).toBe(before);
+    expect(readFileSync(join(fx.memory, "MEMORY.md"), "utf8")).toBe(index);
+    expect(api.pendingDecisions(cfg, PROJECT)).toHaveLength(0);
+
+    const back = api.restoreNote(cfg, PROJECT, "project_big_log.md", NOW);
+    expect(readFileSync(path, "utf8")).toBe(before);
+    expect(readFileSync(back.replaced!, "utf8")).toBe(after);
+  });
+  test("merge appends what is unique to the surviving note, archives the other and unlinks it", () => {
+    // Two notes point at the note about to be merged away: one by wiki link to its name, one by markdown link.
+    writeAged(join(fx.memory, "reference_points_by_name.md"), "---\nname: points-by-name\ndescription: x\nmetadata:\n  type: reference\n---\n\nSee [[cache-key-copy]] and [[cache-key-copy|the copy]].\n");
+    writeAged(join(fx.memory, "reference_points_by_file.md"), "---\nname: points-by-file\ndescription: x\nmetadata:\n  type: reference\n---\n\nSee [the copy](reference_cache_key_copy.md#how) and [[reference_cache_key_copy]].\n");
+    const linkAge = statSync(join(fx.memory, "reference_points_by_name.md")).mtimeMs;
+    writeAged(join(fx.memory, "reference_cache_key_copy.md"), "---\nname: cache-key-copy\ndescription: The build cache key, again\nmetadata:\n  type: reference\n---\n\nThe cache key hashes the source and the lockfile.\n");
+    api.decide(cfg, { project: PROJECT, file: "reference_cache_key_copy.md", action: "merge", other: "reference_cache_key.md", reason: "same subject", by: "test", now: NOW, lessons: [{ text: "The key also includes the lockfile hash." }] });
+    api.decide(cfg, { project: PROJECT, file: "project_orphan.md", action: "archive", reason: "not this run", by: "test", now: NOW });
+    const res = api.applyDecisions(cfg, PROJECT, { now: NOW, only: ["reference_cache_key_copy.md"] });
+    expect(res.applied).toHaveLength(1);
+    expect(res.applied[0]).toMatchObject({ wrote: "reference_cache_key.md", relinked: { "reference_points_by_name.md": 2, "reference_points_by_file.md": 2 } });
+    expect(readFileSync(join(fx.memory, "reference_points_by_name.md"), "utf8")).toContain("See [[reference_cache_key]] and [[reference_cache_key|the copy]].");
+    expect(readFileSync(join(fx.memory, "reference_points_by_file.md"), "utf8")).toContain("See [the copy](reference_cache_key.md#how) and [[reference_cache_key]].");
+    expect(statSync(join(fx.memory, "reference_points_by_name.md")).mtimeMs).toBe(linkAge);
+    expect(existsSync(join(fx.memory, "reference_cache_key_copy.md"))).toBe(false);
+    expect(readFileSync(join(fx.memory, "reference_cache_key.md"), "utf8")).toEndWith("## Carried over from reference_cache_key_copy.md (2026-12-04)\n\n- The key also includes the lockfile hash.\n");
+    // The archive decision on the other note is still waiting, and a newer decision replaces it.
+    expect(api.pendingDecisions(cfg, PROJECT).map((d) => d.file)).toEqual(["project_orphan.md"]);
+    api.decide(cfg, { project: PROJECT, file: "project_orphan.md", action: "keep", reason: "read it again: still useful", by: "test", now: NOW });
+    expect(api.pendingDecisions(cfg, PROJECT)).toHaveLength(0);
+    api.restoreNote(cfg, PROJECT, "reference_cache_key_copy.md", NOW);
+    expect(existsSync(join(fx.memory, "reference_cache_key_copy.md"))).toBe(true);
+  });
+  test("a description written as a block, or missing, is left alone", () => {
+    expect(withDescription("---\nname: a\ndescription: >\n  folded text\n---\n", "new")).toContain("description: >\n  folded text");
+    expect(withDescription("---\nname: a\n---\n", "new")).toBe("---\nname: a\n---\n");
+    expect(withDescription('---\ndescription: "old: one"\nmetadata:\n  type: project\n---\n', "new $1 one")).toBe('---\ndescription: "new $1 one"\nmetadata:\n  type: project\n---\n');
+  });
+  test("links to an archived note are reported, left alone, and marked by the next scan", async () => {
+    writeAged(join(fx.memory, "project_done.md"), "---\nname: done-work\ndescription: x\nmetadata:\n  type: project\n---\n\nShipped.\n");
+    writeAged(join(fx.memory, "reference_cites_done.md"), "---\nname: cites-done\ndescription: x\nmetadata:\n  type: reference\n---\n\nBackground in [[done-work]].\n");
+    const before = readFileSync(join(fx.memory, "reference_cites_done.md"), "utf8");
+    api.decide(cfg, { project: PROJECT, file: "project_done.md", action: "archive", other: "reference_cache_key.md", reason: "shipped", by: "test", now: NOW });
+    const res = api.applyDecisions(cfg, PROJECT, { now: NOW, only: ["project_done.md"] });
+    expect(res.applied[0]!.linkedFrom).toEqual(["reference_cites_done.md"]);
+    expect(readFileSync(join(fx.memory, "reference_cites_done.md"), "utf8")).toBe(before);
+    expect(archivedNotes(cfg, PROJECT).get("project_done.md")).toMatchObject({ date: "2026-12-04", into: "reference_cache_key.md", name: "done-work" });
+
+    await api.scan(cfg, { now: NOW, transcripts: false });
+    const marked = api.findingsFor(cfg, { project: PROJECT, check: "structure.link-to-archived" });
+    expect(marked.map((f) => f.file)).toContain("reference_cites_done.md");
+    expect(marked.find((f) => f.file === "reference_cites_done.md")!.detail).toContain("project_done.md, which was archived on 2026-12-04; what lasts of it is in reference_cache_key.md: point the link there (`librarian relink project_done.md reference_cache_key.md`)");
+
+    // A reader can then say where the links should go. A live note's links are never redirected.
+    expect(api.relinkNotes(cfg, PROJECT, "project_done.md", "reference_cache_key.md", { dryRun: true })).toEqual({ "reference_cites_done.md": 1 });
+    expect(readFileSync(join(fx.memory, "reference_cites_done.md"), "utf8")).toBe(before);
+    expect(() => api.relinkNotes(cfg, PROJECT, "reference_cache_key.md", "reference_cites_done.md")).toThrow("still in memory");
+
+    api.restoreNote(cfg, PROJECT, "project_done.md", NOW);
+    await api.scan(cfg, { now: NOW, transcripts: false });
+    expect(api.findingsFor(cfg, { project: PROJECT, check: "structure.link-to-archived" }).map((f) => f.file)).not.toContain("reference_cites_done.md");
+  });
+  test("a note edited after it was ruled on is left alone", () => {
+    const path = join(fx.memory, "project_edited_since.md");
+    writeFileSync(path, "---\nname: edited-since\ndescription: x\nmetadata:\n  type: project\n---\n\nFirst version.\n");
+    api.decide(cfg, { project: PROJECT, file: "project_edited_since.md", action: "archive", reason: "work is over", by: "test", now: new Date(Date.now() - 60_000) });
+    writeFileSync(path, readFileSync(path, "utf8") + "A session added this line after the ruling.\n");
+    const res = api.applyDecisions(cfg, PROJECT);
+    expect(res.applied[0]!.skipped).toContain("after it was ruled on");
+    expect(readFileSync(path, "utf8")).toContain("A session added this line");
+    // The skip is recorded, so the stale ruling does not stay pending.
+    expect(api.pendingDecisions(cfg, PROJECT)).toHaveLength(0);
+  });
+  test("a flag is a visible line under the frontmatter, added once, removable", () => {
+    const age = statSync(join(fx.memory, "reference_retry_limit.md")).mtimeMs;
+    const first = api.flagNote(cfg, PROJECT, "reference_retry_limit.md", "contradiction", "disagrees with reference_retry_limit_v2.md on the retry count", NOW);
+    expect(first.added).toBe(true);
+    // A flag is a remark about the note, not an edit of it: the note is as old as it was.
+    expect(statSync(join(fx.memory, "reference_retry_limit.md")).mtimeMs).toBe(age);
+    expect(api.flagNote(cfg, PROJECT, "reference_retry_limit.md", "contradiction", "disagrees with reference_retry_limit_v2.md on the retry count", NOW).added).toBe(false);
+    const text = readFileSync(join(fx.memory, "reference_retry_limit.md"), "utf8");
+    expect(text.startsWith("---\nname: retry-limit")).toBe(true);
+    expect(readFlags(parseFrontmatter(text).body)).toEqual([{ kind: "contradiction", date: "2026-12-04", text: "disagrees with reference_retry_limit_v2.md on the retry count" }]);
+    expect(api.unflagNote(cfg, PROJECT, "reference_retry_limit.md", undefined, NOW)).toBe(1);
+    expect(readFileSync(join(fx.memory, "reference_retry_limit.md"), "utf8")).not.toContain("librarian:");
+  });
+});
+
+describe("tool catalog", () => {
+  test("usage from transcripts is joined to what is installed", () => {
+    const skill = api.tools(cfg, { kind: "skill" }).find((e) => e.name === "unit-testing")!;
+    expect(skill.usage).toMatchObject({ calls: 1, sessions: 1 });
+    // Two copies with different text inside one repo: a session can see both.
+    expect(skill.status).toContain("diverged");
+    expect(api.tools(cfg, { status: "unused", kind: "skill" }).map((e) => e.name)).toEqual(["never-used"]);
+  });
+  test("a failed call is counted against every command in it, and request copies are not counted twice", () => {
+    const bash = api.tools(cfg, { kind: "builtin" }).find((e) => e.name === "Bash")!;
+    expect(bash.usage).toMatchObject({ calls: 1, errors: 1 });
+  });
+  test("servers seen only in use are listed as observed", () => {
+    expect(api.tools(cfg, { kind: "mcp-server" }).map((e) => `${e.name}:${e.scope}`)).toEqual(["tracker:observed"]);
+  });
+  test("intent rules: machine rules win, kinds are respected, unknown stays uncategorized", () => {
+    expect(intentOf(cfg, "cli", "acme")).toBe("build-test");
+    expect(intentOf(cfg, "cli", "grep")).toBe("shell-utility");
+    expect(intentOf(cfg, "skill", "grep-patterns", "Search code structurally with ast-grep")).toBe("understand-code");
+    expect(intentOf(cfg, "mcp-server", "claude_ai_Linear".replace(/^claude_ai_/, ""), "get_issue")).toBe("comms-tracking");
+    expect(intentOf(cfg, "cli", "zzz")).toBe("uncategorized");
+  });
+  test("finding a tool by task returns the installed skill", () => {
+    expect(api.tools(cfg, { query: "deploy widget cloud", k: 3 })[0]!.name).toBe("never-used");
+  });
+});
+
+describe("source inventory", () => {
+  test("lists each layer that exists", () => {
+    const layers = new Set(inventory(cfg).map((s) => s.layer));
+    expect([...layers].sort()).toEqual(["event-log", "injected", "notes", "pages", "procedures"]);
+  });
+  test("a machine-local folder is listed as scratch only when the config names it", () => {
+    mkdirSync(join(fx.repo, ".scratch/tmp"), { recursive: true });
+    writeFileSync(join(fx.repo, ".scratch/run.log"), "x\n");
+    writeFileSync(join(fx.repo, ".scratch/tmp/a.txt"), "x\n");
+    expect(inventory(cfg).some((s) => s.layer === "scratch")).toBe(false);
+    const scratch = inventory({ ...cfg, localDirs: [".scratch"] }).filter((s) => s.layer === "scratch");
+    expect(scratch.map((s) => s.what).sort()).toEqual(["logs: repo", "temp files: repo"]);
+  });
+});
+
+describe("documentation stays in step with the code", () => {
+  const kit = join(import.meta.dir, "..");
+  const read = (p: string) => readFileSync(join(kit, p), "utf8");
+
+  test("every command has a section in the command reference", () => {
+    const commands = [...read("src/cli.ts").matchAll(/^    case "([a-z]+)":/gm)].map((m) => m[1]!);
+    expect(commands.length).toBeGreaterThan(15);
+    const doc = read("docs/cli.md");
+    expect(commands.filter((c) => !doc.includes(`\n### ${c}\n`))).toEqual([]);
+  });
+  test("every MCP tool has a section in the MCP reference", () => {
+    const tools = [...read("src/mcp.ts").matchAll(/registerTool\(\s*"([a-z_]+)"/g)].map((m) => m[1]!);
+    expect(tools).toHaveLength(5);
+    const doc = read("docs/mcp.md");
+    expect(tools.filter((t) => !doc.includes(`\n## ${t}\n`))).toEqual([]);
+  });
+  test("every finding a check can emit is explained", () => {
+    const checks = [...new Set([...read("src/checks.ts").matchAll(/"((?:stale|structure|duplicate|contradiction)\.[a-z-]+)"/g)].map((m) => m[1]!))];
+    expect(checks.length).toBeGreaterThan(15);
+    const doc = read("docs/concepts.md");
+    expect(checks.filter((c) => !doc.includes(`\`${c}\``))).toEqual([]);
+  });
+  test("every config key and environment variable is documented", () => {
+    const doc = read("docs/configuration.md");
+    const keys = Object.keys(cfg).filter((k) => !doc.includes(`\`${k}\``));
+    expect(keys).toEqual([]);
+    const env = [...new Set([...(read("src/config.ts") + read("src/util.ts")).matchAll(/AGENT_LIBRARIAN_[A-Z_]+/g)].map((m) => m[0]))];
+    expect(env.filter((e) => !doc.includes(e))).toEqual([]);
+  });
+  test("every function the API page names exists", () => {
+    const named = [...read("docs/api.md").matchAll(/^\| `(?:await )?([A-Za-z]+)\(/gm)].map((m) => m[1]!);
+    expect(named.length).toBeGreaterThan(15);
+    expect(named.filter((n) => typeof (api as Record<string, unknown>)[n] !== "function")).toEqual([]);
+  });
+  test("every error message a user can see has an entry in troubleshooting", () => {
+    const src = ["src/api.ts", "src/config.ts", "src/librarian.ts"].map(read).join("\n");
+    // The fixed opening words of each message, up to the first interpolation or the end.
+    const openings = [...src.matchAll(/throw new Error\(\s*[`'"]((?:\\.|[^`'"$\\])+)/g)].map((m) => m[1]!.replace(/\\(.)/g, "$1").trim()).filter((o) => o.length >= 12);
+    expect(openings.length).toBeGreaterThan(6);
+    const doc = read("docs/troubleshooting.md").replaceAll("\\`", "`");
+    expect(openings.filter((o) => !doc.includes(o))).toEqual([]);
+  });
+  test("the kit names nobody: no file carries this machine's user name", () => {
+    const user = (process.env.USER ?? "").trim();
+    if (user.length < 5) return;
+    const offenders: string[] = [];
+    const walkDir = (dir: string) => {
+      for (const name of readdirSync(join(kit, dir))) {
+        if (["node_modules", ".git", "bun.lock"].includes(name)) continue;
+        const rel = dir ? `${dir}/${name}` : name;
+        if (statSync(join(kit, rel)).isDirectory()) walkDir(rel);
+        else if (/\.(md|ts|json|yaml)$/.test(name) && read(rel).toLowerCase().includes(user.toLowerCase())) offenders.push(rel);
+      }
+    };
+    walkDir("");
+    expect(offenders).toEqual([]);
+  });
+});
