@@ -95,3 +95,7 @@ claude mcp add --scope user librarian -- bun run <kit>/src/cli.ts mcp
 - Wang et al., "Executable Code Actions Elicit Better LLM Agents" (ICML 2024), for putting the code API first: https://arxiv.org/abs/2402.01030
 
 `methods/BACKLOG.md` lists what was taken from each, in the source's words, and what was not. The method cards and the design notes of the first change (`openspec/changes/archive/2026-12-04-bootstrap-librarian/design.md`) say which decision rests on which source.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

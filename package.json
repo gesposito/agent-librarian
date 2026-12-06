@@ -2,6 +2,7 @@
   "name": "agent-librarian",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Memory hygiene (provenance, contradiction checks, pruning) and an intent-grouped tool catalog for coding agents.",
   "bin": {
