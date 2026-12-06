@@ -1,0 +1,92 @@
+## ADDED Requirements
+
+### Requirement: Findings are suspicions with evidence
+Every check SHALL emit findings that name the note, the check, a severity of info, warn or high, a sentence a reader can act on, and the data it rests on. A check SHALL NOT change any file.
+
+#### Scenario: A finding is produced
+- **WHEN** a check fires on a note
+- **THEN** the finding's text says what was observed and names the paths, notes or numbers involved
+
+### Requirement: Missing paths are classified by what they mean
+The system SHALL check path-like references in a note against the project's repo and report three different findings: code that was once tracked and no longer exists, a worktree that has been removed, and a local or ignored file that is gone. A path that exists at the repo root, or that matches the tail of any tracked file, SHALL NOT be reported. A path whose first segment is not a top-level entry of the repo SHALL NOT be checked. In a git repo, an unresolved path SHALL count as code that left only when some commit touched it; a path history never knew SHALL be reported as a lost local file. A path SHALL NOT be reported when every line of the note that cites it says it is deleted, untracked or nonexistent. Outside a git repo every unresolved path SHALL be taken as code.
+
+#### Scenario: Code that moved or was deleted
+- **WHEN** a note cites a repo path that a commit once added and that exists nowhere in the tracked files now
+- **THEN** a `stale.missing-path` finding of severity high is emitted listing it
+
+#### Scenario: A file git never tracked
+- **WHEN** a note cites `src/scratch.ts`, which exists nowhere and appears in no commit
+- **THEN** a `stale.missing-evidence` finding is emitted for it, and no `stale.missing-path` finding
+
+#### Scenario: The note already says the file is gone
+- **WHEN** the only line citing `src/old.ts` reads "`src/old.ts` was deleted in the cleanup"
+- **THEN** no finding is emitted for that path
+
+#### Scenario: A removed worktree
+- **WHEN** a note cites a path under a worktree folder that no longer exists
+- **THEN** a `stale.worktree-gone` finding is emitted, and no `stale.missing-path` finding
+
+#### Scenario: A path written from inside a module
+- **WHEN** a note cites `__mocks__/Foo.ts` and a tracked file ends with `/__mocks__/Foo.ts`
+- **THEN** no finding is emitted for it
+
+#### Scenario: A URL route
+- **WHEN** a note cites `/api/v2/users`
+- **THEN** it is not treated as a file path
+
+### Requirement: Age is judged by note type
+The system SHALL flag a note untouched for longer than the review age of its type. Defaults: project 45 days, reference 180, feedback 365.
+
+#### Scenario: An old project note
+- **WHEN** a project note was last touched 90 days ago
+- **THEN** a `stale.age` finding is emitted
+
+### Requirement: Present-tense wording in an old note is flagged
+The system SHALL flag a note older than 30 days that describes a passing state, such as work in progress, an open pull request, or a next step.
+
+#### Scenario: "In progress" three months later
+- **WHEN** a note untouched for 90 days says the rollout is in progress
+- **THEN** a `stale.volatile-language` finding quotes the phrase and the age
+
+### Requirement: Landed work is detected from pull-request states
+When pull-request lookup is requested, the system SHALL look up the state of each referenced pull request once, remember merged and closed states, and flag a project note whose referenced pull requests are all merged or closed.
+
+#### Scenario: All pull requests merged
+- **WHEN** a project note references three pull requests and all are merged
+- **THEN** a `stale.work-landed` finding is emitted
+
+#### Scenario: Lookup not requested
+- **WHEN** a scan runs without the lookup option
+- **THEN** no network call is made and no pull-request finding is emitted
+
+### Requirement: The injected index is measured against its load limit
+The system SHALL report when MEMORY.md exceeds the size or line count the harness loads, and warn from 70 percent of the size limit.
+
+#### Scenario: Index past 70 percent
+- **WHEN** MEMORY.md is 18,000 bytes against a 25,000-byte limit
+- **THEN** a `structure.index-budget` finding of severity warn is emitted
+
+### Requirement: Reachability from the index is checked
+The system SHALL follow markdown links and wiki links from MEMORY.md through sub-indexes and notes, and flag every note that cannot be reached.
+
+#### Scenario: A note nothing links to
+- **WHEN** a note is linked from no index and no other reachable note
+- **THEN** a `structure.orphan` finding is emitted
+
+### Requirement: Format problems are reported
+The system SHALL report notes with no frontmatter, no description, no type, a type that disagrees with the filename, a shared name, links to files that do not exist, and a size above the configured limit.
+
+#### Scenario: A note with no frontmatter
+- **WHEN** a note file starts without a frontmatter block
+- **THEN** a `structure.no-frontmatter` finding is emitted, and its type is taken from the filename prefix when there is one
+
+#### Scenario: Frontmatter with trailing whitespace after a map key
+- **WHEN** the `metadata:` key is followed by a space or a carriage return
+- **THEN** the nested type and origin are still read
+
+### Requirement: Near-duplicates are reported
+The system SHALL report pairs of notes whose text similarity is at or above the configured threshold.
+
+#### Scenario: Two notes with the same body
+- **WHEN** two notes differ only in a date
+- **THEN** each gets a `duplicate.near` finding naming the other
