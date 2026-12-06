@@ -1,0 +1,76 @@
+# Code API
+
+Every operation is a function in `src/api.ts`. The command line and the MCP server are thin wrappers over it. An agent with a shell can import the functions and do in one script what would take many tool calls.
+
+```ts
+import * as api from "/path/to/agent-librarian/src/api.ts";
+
+const cfg = api.loadConfig();
+```
+
+Run scripts with Bun. All functions are synchronous except `scan`. Read functions throw `api.NotScanned` when there is no index yet.
+
+## Example: one script instead of ten calls
+
+Find notes about a subject, keep the ones a reader should not trust as they are, and print why:
+
+```ts
+import * as api from "/path/to/agent-librarian/src/api.ts";
+
+const cfg = api.loadConfig();
+const hits = api.recall(cfg, "retry limit", { k: 20 });
+for (const h of hits.filter((h) => h.cautions.length || h.grade >= "C" || h.ageDays > 180)) {
+  console.log(`${h.file} (${h.ageDays}d, grade ${h.grade})`);
+  for (const c of h.cautions) console.log(`  ! ${c}`);
+}
+```
+
+Check a draft and stop if a note on the subject exists:
+
+```ts
+const check = api.checkDraft(cfg, draftText);
+if (check.related.length) console.log(check.advice);
+```
+
+## Read
+
+| Function | Returns |
+| --- | --- |
+| `loadConfig(overrides?)` | The configuration: defaults, then the machine config file, then `overrides`, then environment variables. |
+| `defaultProject(cfg, wanted?)` | A project key. `wanted` may be a key, its ending, or a part of one. Without it: the project with the most notes. |
+| `status(cfg)` | `Status`: last scan, session window, per-project counts, decisions logged and pending. |
+| `queue(cfg, { project?, top?, action?, minScore? })` | `QueueItem[]`: the reading list with findings. |
+| `noteInfo(cfg, ref, { project? })` | `NoteInfo` or `undefined`: one note with body, provenance, findings, flags, decisions. |
+| `recall(cfg, query, { project?, k? })` | `RecallHit[]`: `file`, `name`, `description`, `type`, `snippet`, `ageDays`, `grade`, `cautions`. |
+| `recallPrompts(cfg, query, { k? })` | `PromptHit[]`: `session`, `project`, `ts`, `text`. |
+| `checkDraft(cfg, draft, { project?, k? })` | `DraftCheck`: `related[]` and `advice`. |
+| `findingsFor(cfg, { project?, check? })` | `FindingRow[]`: `file`, `check`, `severity`, `detail`, `related`. |
+| `unsavedLessons(cfg, { project?, sinceDays?, k? })` | `UnsavedLesson[]`: `session`, `ts`, `text`, `kind`. |
+| `tools(cfg, { query?, intent?, kind?, status?, k? })` | `ToolEntry[]`: `name`, `kind`, `scope`, `intent`, `usage`, `status`, `invoke`. |
+| `catalogSummary(cfg)` | Counts by kind and intent, the window, and recommendations. |
+| `pendingDecisions(cfg, project?)` | Decisions `applyDecisions` has yet to execute. |
+
+Most read functions also accept `now` in their options, to compute ages as of another date.
+
+## Write
+
+| Function | Effect |
+| --- | --- |
+| `await scan(cfg, { projects?, transcripts?, gh?, log? })` | Rebuilds the index in the data folder. `gh: true` looks up pull-request states. |
+| `decide(cfg, { project, file, action, reason, by, evidence?, other?, lessons?, staleClaims?, confidence? })` | Appends a decision to the log. Throws without a reason. Does not write flags; the command line adds those. |
+| `flagNote(cfg, project, file, kind, text)` | Adds one flag line to the note. Returns `{ added, line }`. |
+| `unflagNote(cfg, project, file, kind?)` | Removes flags. Returns how many. |
+| `backupMemory(cfg, project)` | Writes a `.tgz` of the memory folder to the data folder. Returns its path. |
+| `applyDecisions(cfg, project, { dryRun?, only? })` | Backs up, then executes pending decisions. Returns what was done to each note. |
+| `restoreNote(cfg, project, file)` | Undoes one applied change. |
+| `relinkNotes(cfg, project, from, to, { dryRun? })` | Points links to an archived note at another note. Returns the notes touched. |
+
+`flagNote`, `unflagNote`, `applyDecisions`, `restoreNote` and `relinkNotes` change files in the memory folder. Everything else writes only to the data folder.
+
+## Types
+
+The types are exported from `src/api.ts`, `src/librarian.ts` (decisions, lessons, flags) and `src/catalog.ts` (tool entries). They are the reference; the JSON printed by `--json` on the command line has the same shape.
+
+## Stability
+
+Version 0.1. The function names above are what the command line and the MCP server use, so they change together. The index file is an internal format: read it through the functions.

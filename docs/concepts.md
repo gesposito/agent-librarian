@@ -1,0 +1,138 @@
+# Concepts
+
+## Layers
+
+Knowledge on a working machine sits in six places. `librarian sources` lists them.
+
+| Layer | What it is | Why it matters |
+| --- | --- | --- |
+| Injected | Instruction files, rule files, the memory index (`MEMORY.md`) | Loaded into every session. It has a size limit: only the first 200 lines or 25 KB of the index are read. |
+| Pages | Sub-indexes, saved plans, local docs | Read on demand through links. |
+| Notes | One file per fact in a project's `memory/` folder | What recall searches. |
+| Event log | Session transcripts, the prompt history | The only record of where a note came from. Transcripts are deleted after a retention period. |
+| Procedures | Skills, hooks, scripts | What the agent knows how to do. |
+| Scratch | Working folders, listed when the config names them (`localDirs`) | Notes cite files here as evidence. |
+
+## The index
+
+`librarian scan` builds an index in the data folder. Everything in it can be rebuilt from your files, except one table: session digests. A digest is a small record of one session (tools called, notes written, the openings of your prompts) that is kept after the transcript is deleted. That is why scanning regularly matters.
+
+A digest never holds tool output or command arguments.
+
+## Provenance and grades
+
+For every note the index records where it came from:
+
+- **origin**: the session that wrote it. *Recorded* when the note's frontmatter or a transcript says so; *inferred* when the only clue is a session active in that project shortly before the note was written; otherwise unknown.
+- **trigger**: the last thing you asked before the note was written.
+- **evidence**: what the note cites: pull requests, tickets, commits, paths, URLs, or a stated reason.
+- **date**: an absolute date in the text, or a modification time in the frontmatter.
+
+The grade counts three things: a recorded origin, cited evidence, a date.
+
+| Grade | Means |
+| --- | --- |
+| A | all three |
+| B | two |
+| C | one |
+| D | none: nothing to trace |
+
+A grade says how well a note can be traced. It does not say the note is true.
+
+## Findings
+
+A finding is a suspicion with its evidence. Checks never change a file. Severity is `info`, `warn` or `high`.
+
+### Staleness
+
+| Finding | It means | What to do |
+| --- | --- | --- |
+| `stale.missing-path` | The note cites code that git once tracked and that no longer exists. | Check the claim against the code as it is now. |
+| `stale.worktree-gone` | The note points at a worktree that has been removed. | The work is probably over. See if the note is still needed. |
+| `stale.missing-evidence` | A local or ignored file the note cites is gone. | The claim may still hold, but it can no longer be checked from that file. |
+| `stale.work-landed` | Every pull request a project note references is merged or closed. Needs `scan --gh`. | Read it: usually a few lessons are worth keeping and the rest is history. |
+| `stale.pr-state` | The note speaks of open work, and its pull requests are closed. Needs `scan --gh`. | Update the wording or the note. |
+| `stale.age` | Untouched past the review age for its type (project 45 days, reference 180, feedback 365). | Read it again. |
+| `stale.volatile-language` | An old note still says "in progress", "pending", "next step". | The state it describes has probably passed. |
+
+### Contradiction and duplication
+
+| Finding | It means | What to do |
+| --- | --- | --- |
+| `contradiction.candidate` | Two notes treat the same subject and neither cites the other. | Read both. Most pairs agree. |
+| `contradiction.self-correction` | The note says an earlier belief was wrong or superseded. | Check that the old claim is not still stated in another note. |
+| `duplicate.near` | Nearly the same text as another note. | Merge them, or say how they differ. |
+
+### Structure
+
+| Finding | It means |
+| --- | --- |
+| `structure.index-budget` | `MEMORY.md` is near or over what the harness loads. Lines past the limit are never seen. |
+| `structure.index-dense` | `MEMORY.md` has very long lines. |
+| `structure.no-index` | Notes exist and there is no `MEMORY.md`. |
+| `structure.orphan` | No index or link leads to the note. Only a search finds it. |
+| `structure.dangling-link` | The note links to a file that does not exist. |
+| `structure.link-to-archived` | The note links to a note the librarian archived. The finding says when, and where its content went if it was merged. Point the link there, or drop it. |
+| `structure.oversized` | Larger than one fact should need. |
+| `structure.no-frontmatter`, `structure.no-description`, `structure.no-type` | The note lacks what the harness uses to decide when to recall it. |
+| `structure.legacy-type` | The type is in the old place in the frontmatter. |
+| `structure.type-mismatch` | The file name and the frontmatter disagree on the type. |
+| `structure.name-collision` | Two notes share a name. |
+
+## The reading list
+
+`librarian queue` ranks notes by a score: the sum of the weights of their findings (1 to 3 each), plus 1 for grade C and 2 for grade D. Each entry carries a suggestion:
+
+| Suggestion | Because |
+| --- | --- |
+| `merge` | there is a near-duplicate |
+| `distill-or-archive` | a project note whose work has landed or whose worktree is gone |
+| `verify-against-code` | it cites code that left the repo |
+| `compare` | another note treats the same subject |
+| `link-or-archive` | nothing links to it |
+| `refresh` | old, or worded as if a passing state still held |
+| `split` | oversized |
+| `keep` | nothing against it, or it was edited in the last seven days |
+
+A suggestion is a guess from the findings. Read the note before acting on it.
+
+A note leaves the list when you log a decision for it, and comes back when someone edits it.
+
+## Verdicts
+
+A verdict is what a reader decides after reading a note. Log it with `librarian decide`. Every verdict needs a reason.
+
+| Verdict | When | What happens |
+| --- | --- | --- |
+| `keep` | Still true and useful. | Nothing changes. The note leaves the reading list. |
+| `refresh` | Worth keeping, but some claims no longer hold. | Each stale claim you name is written into the note as a flag. |
+| `contradiction` | It disagrees with another note. | Both notes are flagged with your reason. Neither is edited. |
+| `distill` | The work is over; a few lessons in a long note are worth keeping. | On `apply`: the note is rewritten under the same file name with those lessons, and the full text is archived. |
+| `merge` | Another note covers the same thing. | On `apply`: what is unique is appended to the other note, and this one is archived. |
+| `archive` | Nothing here is still needed. | On `apply`: the note moves to the archive and its index entries are removed. |
+| `demote` | Keep the note, but it does not deserve an index line. | On `apply`: its index entries are removed. |
+
+A lesson is one sentence that would change what a future session does: a trap, a measured number with its date, a decision and its reason, where something lives. A status or a retelling of the work is not a lesson.
+
+## Flags
+
+A flag is one line under a note's frontmatter:
+
+```
+> [librarian:stale 2026-12-04] 'Waiting on review': the pull request merged on 2026-11-27.
+> [librarian:contradiction 2026-12-04] disagrees with reference_retry_limit_v2.md: reference_retry_limit.md says 3 retries, reference_retry_limit_v2.md says 5.
+```
+
+Kinds: `stale`, `contradiction`, `unverified`. A flag warns the next reader, whether or not they use this tool. It does not change the claim, and writing it does not change the note's age. `recall` shows flags with each hit. Remove one with `unflag` once the note is fixed.
+
+## What changes memory
+
+| Command | Change | Undo |
+| --- | --- | --- |
+| `flag`, `decide … refresh --stale`, `decide … contradiction` | adds one line to a note | `unflag` |
+| `apply` | archive, demote, merge, distill, after a backup of the whole memory folder | `restore <file>`; the backup is a last resort |
+| `relink` | changes the target of links to an archived note | `relink` back, once the note is restored, or edit the links |
+
+Everything else only reads your files and writes to the data folder.
+
+`apply` skips a note that was edited after its verdict was logged, because the verdict was about an older text.

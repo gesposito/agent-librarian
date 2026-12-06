@@ -1,0 +1,99 @@
+# Configuration
+
+The kit runs with no configuration. You add some when a project's repo is not found, when you want in-house tools in the catalog, or when the defaults do not fit.
+
+## Where things are
+
+| What | Default | Override |
+| --- | --- | --- |
+| Machine config | `~/.config/agent-librarian/config.json` | `AGENT_LIBRARIAN_CONFIG` |
+| Data folder | `~/.local/share/agent-librarian` | `dataDir` in the config, or `AGENT_LIBRARIAN_DATA` |
+| Harness home | `~/.claude` | `claudeHome` in the config, or `AGENT_LIBRARIAN_CLAUDE_HOME` |
+| Home folder | your home | `AGENT_LIBRARIAN_HOME` (the tests use this to stay out of your real home) |
+
+Environment variables win over the config file.
+
+## The config file
+
+JSON. Every key is optional.
+
+```json
+{
+  "projects": {
+    "-Users-me-work-shop": { "repo": "~/work/shop" }
+  },
+  "scriptDirs": [
+    { "scope": "shop", "path": "~/work/shop/tools/bin" }
+  ],
+  "localDirs": [".local"],
+  "intents": [
+    { "intent": "build-test", "kind": "cli", "match": "^acme(?:\\s|$)" },
+    { "intent": "observe", "match": "acme-logs|acme-trace" }
+  ],
+  "staleDays": { "project": 30, "reference": 180, "feedback": 365 },
+  "indexBudget": { "bytes": 25000, "lines": 200 },
+  "oversizedBytes": 12000,
+  "nearDuplicate": 0.6
+}
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `projects` | found by itself | Maps a project key (the folder name under `~/.claude/projects`) to its repo. Needed only when `librarian doctor` cannot resolve a project: the folder name turns both `/` and `.` into `-`, so a few paths are ambiguous. |
+| `scriptDirs` | none | Folders of executables to list in the tool catalog as scripts. `scope` is a label of your choice. |
+| `localDirs` | none | Folders inside a repo, relative to its root, where you keep machine-local files out of git. For each one a repo has, `librarian sources` lists its `docs/` as local docs, its `bin/` as local scripts, and its `*.log` files and `tmp/` as scratch. |
+| `intents` | built-in rules | Extra rules that put tools into intent groups. See below. |
+| `staleDays` | project 45, reference 180, feedback 365, user 365, default 180 | Days without an edit before a note of that type gets a `stale.age` finding. |
+| `indexBudget` | 25,000 bytes, 200 lines | What your harness loads of `MEMORY.md`. A warning starts at 70% of the size. |
+| `oversizedBytes` | 12,000 | Notes larger than this get `structure.oversized`. |
+| `nearDuplicate` | 0.6 | Text similarity (0 to 1) from which two notes count as near-duplicates. |
+| `dataDir`, `claudeHome` | see above | Paths; `~` is expanded. |
+
+After changing the config, run `librarian scan --no-transcripts`.
+
+## Intent rules
+
+The catalog puts each tool into one group named for what a user is trying to do. A rule is:
+
+```json
+{ "intent": "<group>", "match": "<regular expression>", "kind": "<optional kind>" }
+```
+
+- `match` is tested, ignoring case, against the tool's name followed by its description.
+- `kind` limits the rule to `skill`, `mcp-server`, `cli`, `script`, `hook`, `rule`, `instructions`, `builtin` or `agent`.
+- Rules are tried in order and the first match wins. Your rules run before the built-in ones, so you can claim an in-house name before a generic rule does.
+- You may invent group names.
+
+To find what needs a rule:
+
+```
+librarian tools --intent uncategorized
+```
+
+To anchor a rule to a command name, start it with `^name(?:\\s|$)`. Without the anchor, `go` also matches "google".
+
+The built-in groups: `build-test`, `version-control`, `observe`, `deploy-cloud`, `data`, `security`, `env-secrets`, `perf`, `docs-lookup`, `understand-code`, `change-code`, `plan-design`, `comms-tracking`, `ui-design`, `browser`, `flags-experiments`, `incident`, `memory-knowledge`, `meta-agent`, `network`, `media`, `project-rules`, `shell-utility`.
+
+## The data folder
+
+Everything the kit derives from your machine. It holds private text. Keep it out of any repo.
+
+| Path | Holds | Safe to delete? |
+| --- | --- | --- |
+| `index.sqlite` | The index. | Notes and the catalog are rebuilt by `scan`. Session digests of transcripts that no longer exist are not: deleting the index loses them. |
+| `decisions.jsonl` | The decision log, one event per line, append-only. | No. It is the record of every change and what `restore` reads. |
+| `archive/<project>/` | Notes moved out by `apply`, and the full text of distilled notes. | Only when you are sure you will not restore them. |
+| `backups/` | A `.tgz` of the memory folder before each `apply`. | Old ones, yes. |
+| `reports/<date>/` | Reports written by `audit`. | Yes. |
+
+To take everything back from a backup by hand:
+
+```
+mkdir /tmp/restore && tar -xzf <backup>.tgz -C /tmp/restore
+```
+
+and copy what you need from `/tmp/restore/memory/`.
+
+## Moving to another machine
+
+Copy the kit's folder. Do not copy the data folder or the config: both describe the old machine. Then follow `methods/M12-bootstrap-a-new-machine.md`.
