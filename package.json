@@ -1,0 +1,27 @@
+{
+  "name": "agent-librarian",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Memory hygiene (provenance, contradiction checks, pruning) and an intent-grouped tool catalog for coding agents.",
+  "bin": {
+    "librarian": "./src/cli.ts"
+  },
+  "scripts": {
+    "librarian": "bun run src/cli.ts",
+    "scan": "bun run src/cli.ts scan",
+    "audit": "bun run src/cli.ts audit",
+    "mcp": "bun run src/mcp.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "spec:validate": "openspec validate --all --strict --no-interactive"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  }
+}

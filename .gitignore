@@ -1,0 +1,12 @@
+node_modules/
+*.log
+.DS_Store
+
+# Machine-local output never belongs in this repo: the ledger, reports, archive and
+# index hold private memory content. They live in the data dir (default
+# ~/.local/share/agent-librarian), not here. These entries are a second guard.
+data/
+var/
+*.sqlite
+*.sqlite-*
+config.local.json
