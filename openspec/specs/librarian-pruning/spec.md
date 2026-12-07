@@ -58,7 +58,7 @@ Archiving SHALL move the note to the data folder and remove its entries from MEM
 - **THEN** only that link and its comma are removed
 
 ### Requirement: Distill replaces a long note by its lessons, in place
-Distilling SHALL copy the full note to the archive and rewrite the note under the same file name: a line saying when and why it was distilled and where the full text is, the evidence checked, the lessons to keep, and links to the notes that already hold the others. The frontmatter SHALL be kept, except that when the decision carries a description and the note's description is a single line, that line SHALL be replaced by it. A description written as a block, or a note with no description, SHALL be left as it is. Flags on the note SHALL survive the rewrite. Index entries SHALL NOT be changed.
+Distilling SHALL copy the full note to the archive and rewrite the note under the same file name: a line saying when and why it was distilled and where the full text is, the evidence checked, the lessons to keep, and links to the notes that already hold the others. Index entries SHALL NOT be changed.
 
 #### Scenario: A finished project's work log
 - **WHEN** a 40 KB project note is distilled with four lessons
@@ -68,9 +68,16 @@ Distilling SHALL copy the full note to the archive and rewrite the note under th
 - **WHEN** a distill decision carries no lesson of its own and names no other note
 - **THEN** it is refused with the advice to archive instead
 
+### Requirement: A distill keeps the note's frontmatter and flags
+A distill SHALL keep the note's frontmatter, except that when the decision carries a description and the note's description is a single line, that line SHALL be replaced by it. A description written as a block, or a note with no description, SHALL be left as it is. Flags on the note SHALL survive the rewrite.
+
 #### Scenario: A new description
 - **WHEN** a distill decision carries the description "Lessons from the importer work" and the note's description said the work was in progress
 - **THEN** the rewritten note's description is the new line, and its name and type are unchanged
+
+#### Scenario: A flagged note
+- **WHEN** a note carrying a stale flag is distilled
+- **THEN** the flag line is still in the rewritten note
 
 ### Requirement: Merge carries what is unique into the surviving note
 Merging SHALL append the lessons to the surviving note under a dated heading that names the source, then archive and unlink the merged note. The surviving note's existing text SHALL NOT be changed. If the surviving note no longer exists, nothing SHALL be moved.

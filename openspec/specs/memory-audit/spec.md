@@ -11,7 +11,7 @@ Every check SHALL emit findings that name the note, the check, a severity of inf
 - **THEN** the finding's text says what was observed and names the paths, notes or numbers involved
 
 ### Requirement: Missing paths are classified by what they mean
-The system SHALL check path-like references in a note against the project's repo and report three different findings: code that was once tracked and no longer exists, a worktree that has been removed, and a local or ignored file that is gone. A path that exists at the repo root, or that matches the tail of any tracked file, SHALL NOT be reported. A path whose first segment is not a top-level entry of the repo SHALL NOT be checked. In a git repo, an unresolved path SHALL count as code that left only when some commit touched it; a path history never knew SHALL be reported as a lost local file. A path SHALL NOT be reported when every line of the note that cites it says it is deleted, untracked or nonexistent. Outside a git repo every unresolved path SHALL be taken as code.
+The system SHALL check path-like references in a note against the project's repo and report three different findings: code that was once tracked and no longer exists, a worktree that has been removed, and a local or ignored file that is gone. In a git repo, an unresolved path SHALL count as code that left only when some commit touched it; a path history never knew SHALL be reported as a lost local file. Outside a git repo every unresolved path SHALL be taken as code.
 
 #### Scenario: Code that moved or was deleted
 - **WHEN** a note cites a repo path that a commit once added and that exists nowhere in the tracked files now
@@ -21,13 +21,16 @@ The system SHALL check path-like references in a note against the project's repo
 - **WHEN** a note cites `src/scratch.ts`, which exists nowhere and appears in no commit
 - **THEN** a `stale.missing-evidence` finding is emitted for it, and no `stale.missing-path` finding
 
-#### Scenario: The note already says the file is gone
-- **WHEN** the only line citing `src/old.ts` reads "`src/old.ts` was deleted in the cleanup"
-- **THEN** no finding is emitted for that path
-
 #### Scenario: A removed worktree
 - **WHEN** a note cites a path under a worktree folder that no longer exists
 - **THEN** a `stale.worktree-gone` finding is emitted, and no `stale.missing-path` finding
+
+### Requirement: Paths that are not drift are left out
+A path that exists at the repo root, or that matches the tail of any tracked file, SHALL NOT be reported. A path whose first segment is not a top-level entry of the repo SHALL NOT be checked. A path SHALL NOT be reported when every line of the note that cites it says it is deleted, untracked or nonexistent.
+
+#### Scenario: The note already says the file is gone
+- **WHEN** the only line citing `src/old.ts` reads "`src/old.ts` was deleted in the cleanup"
+- **THEN** no finding is emitted for that path
 
 #### Scenario: A path written from inside a module
 - **WHEN** a note cites `__mocks__/Foo.ts` and a tracked file ends with `/__mocks__/Foo.ts`
