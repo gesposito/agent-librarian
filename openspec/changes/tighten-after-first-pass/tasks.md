@@ -14,9 +14,9 @@
 
 ## 3. False alarms in a verdict
 
-- [ ] 3.1 `falseAlarms` on a decision: `decide --false-alarm <check>` and the same field in a batch file
-- [ ] 3.2 Precision counts a named false alarm as the reader overruling that check, whatever the verdict
-- [ ] 3.3 Tests; `docs/cli.md`, `docs/concepts.md`, the skill's verdict format and reader's brief
+- [x] 3.1 `falseAlarms` on a decision: `decide --false-alarm <check>` and the same field in a batch file
+- [x] 3.2 Precision counts a named false alarm as the reader overruling that check, whatever the verdict
+- [x] 3.3 Tests; `docs/cli.md`, `docs/concepts.md`, the skill's verdict format and reader's brief
 
 ## 4. Shell writes to memory
 

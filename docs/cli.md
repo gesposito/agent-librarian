@@ -146,15 +146,17 @@ When proposals of the [reflection pass](#add) wait for a ruling, the last line a
 
 The `Pull-request states` line says where the pull-request findings come from: the last scan looked them up, or it reused the states of an earlier lookup, with its date.
 
-`status --checks` prints one row per check instead: of the notes that check had nominated and a reader then ruled on, how many were ruled anything other than `keep`.
+`status --checks` prints one row per check instead: of the notes that check had nominated and a reader then ruled on, how many the reader acted on. That is a note ruled anything other than `keep`, unless the verdict names the check as a false alarm on that note.
 
 ```
 $ librarian status --checks
-| check | notes ruled on | reader acted | share | verdicts | weight |
-| --- | --- | --- | --- | --- | --- |
-| stale.age | 20 | 5 | 25% | 15 keep, 3 refresh, 2 distill | 1.4 (fixed 2) |
-| stale.missing-path | 5 | 5 | 100% | 5 archive | 3 (fixed; 15 more to measure) |
+| check | notes ruled on | reader acted | share | false alarms | verdicts | weight |
+| --- | --- | --- | --- | --- | --- | --- |
+| stale.age | 20 | 5 | 25% | 0 | 15 keep, 3 refresh, 2 distill | 1.4 (fixed 2) |
+| stale.missing-path | 5 | 3 | 60% | 2 | 5 archive | 3 (fixed; 15 more to measure) |
 ```
+
+In the second row a reader archived all five notes, and said of two that the path finding was not the reason: the path was there, in another repo. A verdict follows the note, not each finding, so without `false alarms` a check gets the credit for every note that was acted on for another reason.
 
 The last column is what the check adds to a note's score. It is the fixed weight until twenty of the check's nominations have been ruled on. From then on it is half the fixed weight and half the share on the same 0-to-3 scale, and never less than 0.5. The next scan uses it. See [Concepts](concepts.md#the-reading-list).
 
@@ -376,6 +378,7 @@ Verdicts: `keep`, `refresh`, `contradiction`, `distill`, `merge`, `archive`, `de
 | `--lessons <file>` | For `distill` and `merge`: the lessons to keep. A text file with one lesson per line, or a JSON array of strings or `{ "text": …, "alreadyIn": "other.md" }`. |
 | `--description "<one line>"` | For `distill`: the description the shortened note should carry. Without it the note keeps the description written for the long version. |
 | `--stale "<claim>"` | For `refresh`, repeatable: a claim that no longer holds. Each is written into the note as a `stale` flag. |
+| `--false-alarm <check>` | Repeatable, or a comma-separated list: a check whose finding on this note was wrong. It counts against that check in [`status --checks`](#status), whatever the verdict. A check with no finding on the note is left out, with a line saying so. |
 | `--confidence <high\|medium\|low>` | How sure the reader is. |
 | `--by "<who>"` | Who decided. Default `librarian`. |
 
@@ -411,12 +414,13 @@ $ librarian decide reference_retry_limit.md contradiction --with reference_retry
       { "text": "The queue retries once; a second retry double-charges." },
       { "text": "Check the cache key first.", "alreadyIn": "reference_cache_key.md" }
     ],
-    "staleClaims": []
+    "staleClaims": [],
+    "falseAlarms": ["stale.missing-path"]
   }
 ]
 ```
 
-`action` may be spelled `verdict`, `alreadyIn` may be `already_in`, and `staleClaims` may be `stale_claims`, so an agent's report can be handed in unchanged. `other` names the second note for `merge` and `contradiction`.
+`falseAlarms` names the checks whose finding on that note was wrong: here the reader distilled the note because the work was over, and found the path it was flagged for in the repo the note names. `action` may be spelled `verdict`, `alreadyIn` may be `already_in`, `staleClaims` may be `stale_claims` and `falseAlarms` may be `false_alarms`, so an agent's report can be handed in unchanged. `other` names the second note for `merge` and `contradiction`.
 
 ### flag
 

@@ -84,12 +84,13 @@ Run one when asked to prune or audit, or when `librarian status` shows a long re
          { "text": "The queue retries once; a second retry double-charges." },
          { "text": "Check the cache key first.", "alreadyIn": "reference_cache_key.md" }
        ],
-       "staleClaims": []
+       "staleClaims": [],
+       "falseAlarms": ["stale.missing-path"]
      }
    ]
    ```
 
-   Every decision needs a reason. It is the provenance of the change. For a distill, also give `description`: one line saying what the short note now holds. The harness uses a note's description to decide when to recall it, and the old one describes work in progress.
+   Every decision needs a reason. It is the provenance of the change. In `falseAlarms`, list the checks whose finding on that note was wrong, whatever the verdict: a path that exists where the note says, a "superseded" that corrects the note itself. That list is how a check's precision is measured; without it a check is credited for every note you acted on for another reason. For a distill, also give `description`: one line saying what the short note now holds. The harness uses a note's description to decide when to recall it, and the old one describes work in progress.
 
 6. **Show before you change.** `librarian audit` writes `pending.md` into the report folder: every pending change with the exact text each note would become. Give the user that path and wait. `librarian apply` rewrites and moves notes; run it only when the user has said to, and prefer `librarian apply <file>` for the first few.
 7. **After a pass.** `librarian status --checks` shows how often a reader agreed with each check. Tell the user which checks were mostly overruled: those are the ones to tighten. Findings marked `info` from a check on trial (`stale.symbol-…`, `stale.ticket-state`, `stale.tool-option`) do not rank a note; `librarian queue --check <finding>` lists them when the user wants to sample one.

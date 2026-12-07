@@ -22,7 +22,7 @@ const { intentOf } = await import("../src/catalog.ts");
 const { resolveProjectPath } = await import("../src/config.ts");
 const { inventory } = await import("../src/sources.ts");
 const { openStore } = await import("../src/store.ts");
-const { writeReports } = await import("../src/report.ts");
+const { precisionTable, writeReports } = await import("../src/report.ts");
 
 const cfg = api.loadConfig();
 const findings = (check: string) => api.findingsFor(cfg, { project: PROJECT, check });
@@ -522,6 +522,26 @@ describe("weights follow what readers ruled", () => {
       // Five decisions are too few: the fixed weight stands.
       expect(table.find((p) => p.check === "stale.missing-path")).toMatchObject({ decisions: 5, precision: 1, measured: false, weight: 3 });
       expect(effectiveWeights(log)).toMatchObject({ "stale.age": 1.4, "stale.missing-path": 3, "duplicate.near": 3 });
+    } finally {
+      rmSync(log.dataDir, { recursive: true, force: true });
+    }
+  });
+
+  test("a verdict can name the checks that were false alarms, and those count against the check", () => {
+    const log = withLog([
+      ...Array.from({ length: 3 }, () => ruled("distill", ["stale.age", "stale.missing-path"], { falseAlarms: ["stale.missing-path"] })),
+      ruled("keep", ["stale.missing-path"]),
+    ]);
+    try {
+      // The reader acted on all three notes, and said each time that the path finding was not why.
+      const table = api.checkPrecision(log);
+      expect(table.find((p) => p.check === "stale.missing-path")).toMatchObject({ decisions: 4, acted: 0, falseAlarms: 3, precision: 0, verdicts: { distill: 3, keep: 1 } });
+      expect(table.find((p) => p.check === "stale.age")).toMatchObject({ decisions: 3, acted: 3, falseAlarms: 0, precision: 1 });
+      expect(precisionTable(table)).toContain("| check | notes ruled on | reader acted | share | false alarms | verdicts | weight |");
+      // Only a check that had a finding on the note can be a false alarm there.
+      const e = api.decide(log, { project: PROJECT, file: "reference_flaky_test.md", action: "refresh", reason: "the claim holds, the paths are in the other repo", checks: ["stale.age", "stale.missing-path"], falseAlarms: ["stale.missing-path", "stale.no-such-check", "stale.missing-path"], by: "test", now: NOW });
+      expect(e.falseAlarms).toEqual(["stale.missing-path"]);
+      expect(api.decide(log, { project: PROJECT, file: "reference_flaky_test.md", action: "keep", reason: "still true", checks: ["stale.age"], by: "test", now: NOW }).falseAlarms).toBeUndefined();
     } finally {
       rmSync(log.dataDir, { recursive: true, force: true });
     }

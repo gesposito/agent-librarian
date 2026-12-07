@@ -119,7 +119,7 @@ A note leaves the list when you log a decision for it, and comes back when someo
 
 ### Weights that follow the readers
 
-A check's weight starts as a guess. Each decision records which checks had a finding on the note, so the log shows how often a reader who read the note agreed that it needed something: the share of a check's nominations ruled anything other than `keep`. `librarian status --checks` and `audit.md` show that share for every check.
+A check's weight starts as a guess. Each decision records which checks had a finding on the note, so the log shows how often a reader who read the note agreed that it needed something: the share of a check's nominations ruled anything other than `keep`. A verdict is about the note, though, and a reader may act on a note while finding one of its checks wrong; the verdict can name such a check as a false alarm, and that decision then counts against it. `librarian status --checks` and `audit.md` show the share and the false alarms for every check.
 
 Once twenty of a check's nominations have been ruled on, its weight becomes half the fixed weight and half the share on the same 0-to-3 scale. A check readers follow every time rises towards 3. A check they always overrule sinks, but never below 0.5: at zero its notes would stop being read and it could never be seen to improve.
 

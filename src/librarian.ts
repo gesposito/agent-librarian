@@ -95,6 +95,8 @@ export type DecisionEvent = {
   confidence?: "high" | "medium" | "low";
   /** The checks that had fired on the note when it was ruled on. Absent on decisions logged before this was recorded. */
   checks?: string[];
+  /** Of those, the ones the reader found wrong on this note. A distill can follow an age finding and overrule a path finding. */
+  falseAlarms?: string[];
   by: string;
 };
 
@@ -151,6 +153,10 @@ export function decide(cfg: Config, d: Omit<DecisionEvent, "event" | "id" | "ts"
   // What had nominated the note is part of the record: it is how each check's precision is measured later.
   rest.checks = rest.checks ? [...new Set(rest.checks)].sort() : firedChecks(cfg, rest.project, rest.file);
   if (!rest.checks) delete rest.checks;
+  // A false alarm is a ruling on a finding the note had: a name that did not fire, a slip or a typo, is left out.
+  const fired = rest.checks;
+  rest.falseAlarms = [...new Set(rest.falseAlarms ?? [])].filter((c) => !fired || fired.includes(c)).sort();
+  if (!rest.falseAlarms.length) delete rest.falseAlarms;
   const e: DecisionEvent = { event: "decide", id: newId(rest.file), ts: (now ?? new Date()).toISOString(), ...rest };
   append(cfg, e);
   return e;
@@ -181,8 +187,10 @@ export type CheckPrecision = {
   check: string;
   /** Nominated notes a reader has ruled on. */
   decisions: number;
-  /** Of those, the ones ruled anything other than keep. */
+  /** Of those, the ones ruled anything other than keep, less the ones whose reader named this check a false alarm. */
   acted: number;
+  /** How often a reader named this check a false alarm on a note, whatever the verdict. */
+  falseAlarms: number;
   /** acted / decisions, 0 to 1. */
   precision: number;
   verdicts: Partial<Record<Action, number>>;
@@ -222,9 +230,12 @@ export function checkPrecision(cfg: Config): CheckPrecision[] {
   for (const d of judgedDecisions(readLedger(cfg))) {
     for (const check of new Set(d.checks)) {
       const fixed = FIXED_WEIGHTS[check] ?? 0;
-      const p = by.get(check) ?? { check, decisions: 0, acted: 0, precision: 0, verdicts: {}, fixedWeight: fixed, weight: fixed, measured: false };
+      const p = by.get(check) ?? { check, decisions: 0, acted: 0, falseAlarms: 0, precision: 0, verdicts: {}, fixedWeight: fixed, weight: fixed, measured: false };
       p.decisions++;
-      if (d.action !== "keep") p.acted++;
+      // A verdict follows the note, not each finding: the reader may act on the note and still call one check wrong.
+      const wrong = d.falseAlarms?.includes(check) ?? false;
+      if (wrong) p.falseAlarms++;
+      if (d.action !== "keep" && !wrong) p.acted++;
       p.verdicts[d.action] = (p.verdicts[d.action] ?? 0) + 1;
       by.set(check, p);
     }

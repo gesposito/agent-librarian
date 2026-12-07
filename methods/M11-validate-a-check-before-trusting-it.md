@@ -7,7 +7,7 @@
 2. Open ten of its findings. For each, decide by reading whether a person would agree.
 3. Find what the false alarms share and tighten the check. Do not add exceptions one by one; find the distinction the check was missing.
 4. Run again, look again.
-5. After a reading pass, compare the readers' verdicts with what each check had nominated. That is the check's real precision. The comparison is made by code: every decision records the checks that had fired on the note, and `librarian status --checks` gives, per check, the share of its nominations a reader ruled anything other than keep, with the verdicts that followed.
+5. After a reading pass, compare the readers' verdicts with what each check had nominated. That is the check's real precision. The comparison is made by code: every decision records the checks that had fired on the note, and `librarian status --checks` gives, per check, the share of its nominations a reader ruled anything other than keep, with the verdicts that followed. Ask the reader to name, with each verdict, the checks that were false alarms on that note: a verdict follows the note, and without that list a check is credited for every note that was distilled for another reason.
 6. Let the weight follow. From twenty rulings on, a check's weight in the score is half its fixed weight and half its measured share. Never let it reach zero: a check nobody reads cannot be seen to improve.
 7. Put each false alarm you fixed into the synthetic fixture, so it stays fixed.
 8. A new check starts on trial, with no weight. Its findings are reported as context: they are counted and listed, they do not move the reading list, and they are not shown as cautions when a note is recalled. `librarian queue --check <finding>` lists the notes it names.

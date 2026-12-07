@@ -122,6 +122,7 @@ function readVerdicts(path: string): Verdict[] {
     const action = r.action ?? r.verdict;
     if (!r.file || !action) throw new Error(`Verdict ${i + 1} in ${path} needs "file" and "action".`);
     const stale = r.staleClaims ?? r.stale_claims;
+    const wrong = r.falseAlarms ?? r.false_alarms;
     return {
       file: r.file,
       action,
@@ -130,6 +131,7 @@ function readVerdicts(path: string): Verdict[] {
       other: r.other || undefined,
       lessons: toLessons(r.lessons),
       staleClaims: Array.isArray(stale) && stale.length ? stale.map(String) : undefined,
+      falseAlarms: Array.isArray(wrong) && wrong.length ? wrong.map(String) : undefined,
       confidence: r.confidence || undefined,
       description: r.description || undefined,
       by: r.by || undefined,
@@ -406,13 +408,16 @@ async function main() {
           api.flagNote(cfg, project, e.other, "contradiction", `disagrees with ${e.file}: ${e.reason}`);
         }
         if (e.action === "refresh") for (const claim of e.staleClaims ?? []) api.flagNote(cfg, project, e.file, "stale", claim);
+        // Said on the error stream, so a file of verdicts can be logged in one go and its JSON output stays clean.
+        for (const c of d.falseAlarms ?? []) if (!e.falseAlarms?.includes(c)) console.error(`Left out: ${c} had no finding on ${e.file}, so it cannot be a false alarm there.`);
         return e;
       };
       if (args.batch) {
         const logged = readVerdicts(String(args.batch)).map((v) => record({ ...v, project, by: v.by ?? by }));
         if (json) return print(logged);
         const n = countBy(logged, (d) => d.action);
-        console.log(`Logged ${logged.length} decision(s): ${Object.entries(n).map(([k, v]) => `${v} ${k}`).join(", ")}.`);
+        const wrong = logged.reduce((sum, d) => sum + (d.falseAlarms?.length ?? 0), 0);
+        console.log(`Logged ${logged.length} decision(s): ${Object.entries(n).map(([k, v]) => `${v} ${k}`).join(", ")}.${wrong ? ` ${wrong} finding(s) named as false alarms.` : ""}`);
         const waiting = api.pendingDecisions(cfg, project).length;
         if (waiting) console.log(`${waiting} wait for \`librarian apply\` (try --dry-run first).`);
         return;
@@ -421,7 +426,8 @@ async function main() {
       if (!file || !action) throw new Error('Usage: librarian decide <file> <action> --reason "…"  |  librarian decide --batch <verdicts.json>');
       const lessons = args.lessons ? readLessons(String(args.lessons)) : undefined;
       const staleClaims = args.stale === undefined ? undefined : [args.stale].flat().map(String);
-      const d = record({ project, file, action: action as Action, reason: str(args.reason) ?? "", evidence: str(args.evidence), other: str(args.into) ?? str(args.with), lessons, staleClaims, description: str(args.description), confidence: str(args.confidence) as "high" | "medium" | "low" | undefined, by });
+      const falseAlarms = args["false-alarm"] === undefined ? undefined : [args["false-alarm"]].flat().flatMap((s) => String(s).split(",")).map((s) => s.trim()).filter(Boolean);
+      const d = record({ project, file, action: action as Action, reason: str(args.reason) ?? "", evidence: str(args.evidence), other: str(args.into) ?? str(args.with), lessons, staleClaims, falseAlarms, description: str(args.description), confidence: str(args.confidence) as "high" | "medium" | "low" | undefined, by });
       const executed = ["archive", "demote", "merge", "distill"].includes(d.action);
       return print(json ? d : `Logged ${d.action} for ${d.file} (${d.id}).${executed ? " Run `librarian apply` to execute it." : ""}`);
     }

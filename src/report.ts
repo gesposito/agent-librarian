@@ -44,12 +44,13 @@ const table = (head: string[], rows: Array<Array<string | number>>): string =>
 /** How often a reader who read the note agreed that a check's nomination needed action. */
 export function precisionTable(rows: CheckPrecision[]): string {
   return table(
-    ["check", "notes ruled on", "reader acted", "share", "verdicts", "weight"],
+    ["check", "notes ruled on", "reader acted", "share", "false alarms", "verdicts", "weight"],
     rows.map((p) => [
       p.check,
       p.decisions,
       p.acted,
       `${Math.round(100 * p.precision)}%`,
+      p.falseAlarms,
       Object.entries(p.verdicts).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${v} ${k}`).join(", "),
       p.measured ? `${p.weight} (fixed ${p.fixedWeight})` : p.fixedWeight ? `${p.fixedWeight} (fixed; ${MIN_DECISIONS - p.decisions > 0 ? `${MIN_DECISIONS - p.decisions} more to measure` : "measured"})` : "0 (not scored)",
     ]),
