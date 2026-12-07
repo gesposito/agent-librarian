@@ -45,6 +45,15 @@ const HELP = `librarian: memory hygiene and a tool catalog for coding agents
     backup                       tar the project's memory folder into the data folder
     backfill [--dry-run]         for decisions logged before checks were recorded: take them from that day's report
 
+  Add (nothing reaches memory until a proposal is accepted)
+    reflect [--days N] [--top N] what sessions left unsaved, each with the prompts around it: candidates for a note
+    propose <notes.json | ->     stage a reader's proposed notes in the data folder, each checked against what is on file
+    proposals                    the staged proposals, with what the check said
+    accept <proposal> [--into note.md] [--new]
+                                 write the note and its index line, or add to the note it updates (backs up first)
+    reject <proposal-or-candidate> --reason "…"
+                                 drop it; the candidate is not listed again
+
   Other
     mcp                          run the MCP server on stdio
     doctor                       check the setup
@@ -90,6 +99,16 @@ function readLessons(path: string): Lesson[] {
 function toLessons(raw: unknown): Lesson[] {
   if (!Array.isArray(raw)) return [];
   return raw.map((l) => (typeof l === "string" ? { text: l } : { text: String(l.text ?? ""), alreadyIn: l.alreadyIn ?? l.already_in ?? undefined }));
+}
+
+/** A reader's batch for `propose`: notes to stage, and candidates to drop with a reason. Array or one object per line. */
+function readProposals(text: string, where: string): Array<Record<string, any>> {
+  const t = text.trim();
+  const rows: Array<Record<string, any>> = t.startsWith("[") ? JSON.parse(t) : t.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
+  rows.forEach((r, i) => {
+    if (!r || typeof r.candidate !== "string") throw new Error(`Entry ${i + 1} in ${where} needs "candidate": an id from \`librarian reflect\`.`);
+  });
+  return rows;
 }
 
 type Verdict = Omit<DecisionEvent, "event" | "id" | "ts" | "project" | "by"> & { by?: string };
@@ -142,7 +161,7 @@ function printStatus(cfg: Config) {
     console.log(`  review queue  ${p.queue} notes at score 4+`);
     for (const [check, n] of Object.entries(p.findings)) console.log(`    ${pad(n, 5)} ${check}`);
   }
-  console.log(`\nDecisions logged: ${s.decisionsLogged} · pending apply: ${s.pendingDecisions}`);
+  console.log(`\nDecisions logged: ${s.decisionsLogged} · pending apply: ${s.pendingDecisions}${s.proposalsWaiting ? ` · proposals waiting: ${s.proposalsWaiting}` : ""}`);
 }
 
 async function main() {
@@ -265,6 +284,66 @@ async function main() {
       if (json) return print(items);
       for (const u of items) console.log(`${u.ts.slice(0, 16).replace("T", " ")}  ${pad(u.kind, 10)} ${u.session.slice(0, 8)}  ${u.text.replace(/\s+/g, " ").slice(0, 150)}`);
       return;
+    }
+
+    case "reflect": {
+      const items = api.reflectCandidates(cfg, { sinceDays: num(args.days) ?? 30, k: num(args.top) ?? 40, project: str(args.project) });
+      if (json) return print(items);
+      if (!items.length) return print("No candidate: nothing the sessions of this window left unsaved is waiting for a reader.");
+      for (const c of items) {
+        console.log(`${c.id}  ${pad(c.kind, 13)} ${c.ts.slice(0, 16).replace("T", " ")}  session ${c.session.slice(0, 8)}${c.title ? `  "${c.title.slice(0, 60)}"` : ""}${c.calls ? `  (${c.calls.looked} reading calls, ${c.calls.changed} edits)` : ""}`);
+        for (const p of c.context) console.log(`    ${p.here ? ">" : " "} ${p.text.replace(/\s+/g, " ").slice(0, 150)}`);
+        console.log(`      ${c.transcript ? `transcript: ${tildify(c.transcript)}` : "transcript deleted: only these prompts are left"}`);
+      }
+      console.log(`\n${items.length} candidate(s). A reader judges each and stages a note with \`librarian propose\`, or drops it with \`librarian reject <id> --reason\`. Nothing here has been written to memory.`);
+      return;
+    }
+
+    case "propose": {
+      const src = args._[0];
+      if (!src) throw new Error("Usage: librarian propose <notes.json | ->");
+      const rows = readProposals(src === "-" ? await Bun.stdin.text() : readFileSync(src, "utf8"), src === "-" ? "the input" : src);
+      const by = str(args.by);
+      const staged: api.Proposal[] = [];
+      const dropped: string[] = [];
+      for (const r of rows) {
+        if (r.reject) dropped.push(api.rejectProposal(cfg, r.candidate, String(r.reject), { by: r.by ?? by }).candidate);
+        else staged.push(api.propose(cfg, { candidate: r.candidate, name: r.name, description: r.description, type: r.type, body: r.body, file: r.file || undefined, by: r.by ?? by }));
+      }
+      if (json) return print({ staged, dropped });
+      for (const p of staged) console.log(`${p.id}  ${pad(p.verdict, 16)} ${p.file}${p.updates ? `  -> updates ${p.updates}` : ""}`);
+      console.log(`Staged ${staged.length} proposal(s) in ${tildify(join(cfg.dataDir, "proposals"))}${dropped.length ? `; dropped ${dropped.length} candidate(s)` : ""}. Memory is unchanged: \`librarian accept <proposal>\` writes one.`);
+      return;
+    }
+
+    case "proposals": {
+      const list = api.listProposals(cfg).filter((p) => !str(args.project) || p.project === projectArg(cfg, args));
+      if (json) return print(list);
+      if (!list.length) return print("No proposal is waiting.");
+      for (const p of list) {
+        console.log(`${p.id}  ${pad(p.verdict, 16)} ${p.file}  (${p.type}, proposed ${p.proposedAt.slice(0, 10)} by ${p.by})`);
+        console.log(`    ${p.description}`);
+        console.log(`    from session ${p.session.slice(0, 8)}, ${p.promptAt.slice(0, 10)}: "${p.sourcePrompt.slice(0, 120)}"`);
+        if (p.updates) console.log(`    would be added to ${p.updates}`);
+        else if (p.related.length) console.log(`    read first: ${p.related.join(", ")}`);
+      }
+      return;
+    }
+
+    case "accept": {
+      const ref = args._[0];
+      if (!ref) throw new Error("Usage: librarian accept <proposal> [--into note.md] [--new]");
+      const res = api.acceptProposal(cfg, ref, { into: str(args.into), asNew: Boolean(args.new) });
+      if (json) return print(res);
+      if (res.backup) console.log(`Backup: ${tildify(res.backup)}`);
+      return print(res.updated ? `Added to ${res.updated} under a dated heading, with the prompt it came from.` : `Wrote ${res.wrote} and its line in MEMORY.md.`);
+    }
+
+    case "reject": {
+      const ref = args._[0];
+      if (!ref) throw new Error('Usage: librarian reject <proposal-or-candidate> --reason "…"');
+      const res = api.rejectProposal(cfg, ref, str(args.reason) ?? "", { by: str(args.by) });
+      return print(json ? res : `Rejected${res.file ? ` ${res.file}` : ""}: candidate ${res.candidate} will not be listed again.`);
     }
 
     case "recall": {

@@ -78,7 +78,7 @@ export function memoryWriteAdvice(cfg: Config, input: HookInput, now = new Date(
   }
   if (check.verdict === "clear") return { verdict: "clear", notes: [], ...at };
 
-  const strong = check.related.filter((r) => r.why.some((w) => w.startsWith("also about")) || r.wording >= 0.5).slice(0, 4);
+  const strong = check.related.filter((r) => check.existing.includes(r.file)).slice(0, 4);
   const lines = strong.map((r) => {
     const flags = r.flags.length ? `; flagged ${r.flags.map((f) => f.split(":")[0]).join(", ")}` : "";
     return `- ${r.file} (${r.ageDays} days old, grade ${r.grade}${flags}): ${r.description ?? r.name ?? ""} [${r.why.join("; ")}]`;

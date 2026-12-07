@@ -705,6 +705,127 @@ describe("scans keep the evidence", () => {
   });
 });
 
+describe("the reflection pass proposes and never writes", () => {
+  const RULE = "no, never retry the importer more than once";
+  const transcript = (name: string) => join(fx.claudeHome, "projects", PROJECT, `${name}.jsonl`);
+  /** A session that asked one thing, then read `reads` files and edited `edits`. */
+  const session = (name: string, ask: string, reads: number, edits: number) => {
+    const at = (m: number) => new Date(Date.UTC(2026, 11, 2, 10, m)).toISOString();
+    const call = (tool: string, i: number) => ({ type: "assistant", timestamp: at(1 + (i % 50)), sessionId: name, message: { role: "assistant", content: [{ type: "tool_use", id: `${tool}${i}`, name: tool, input: { file_path: join(fx.repo, "src/here.ts"), old_string: "a", new_string: "b" } }] } });
+    const lines = [
+      { type: "ai-title", aiTitle: `Dig: ${name}`, sessionId: name },
+      { type: "user", timestamp: at(0), cwd: fx.repo, sessionId: name, message: { role: "user", content: ask } },
+      ...Array.from({ length: reads }, (_, i) => call("Read", i)),
+      ...Array.from({ length: edits }, (_, i) => call("Edit", i)),
+    ];
+    writeFileSync(transcript(name), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  };
+  const memory = () => Object.fromEntries(readdirSync(fx.memory).filter((n) => n.endsWith(".md")).map((n) => [n, readFileSync(join(fx.memory, n), "utf8")]));
+  const candidates = () => api.reflectCandidates(cfg, { now: NOW, sinceDays: 60 });
+  const bySession = (s: string) => candidates().find((c) => c.session === s);
+  const staged = (id: string) => join(fx.dataDir, "proposals", `${id}.md`);
+  const ledger = (event: "accept" | "reject") => readLedger(cfg).flatMap((e) => (e.event === event ? [e] : []));
+
+  test("a correction nobody wrote down is a candidate, with its session, its date and the prompts around it", () => {
+    const c = candidates().filter((x) => x.kind !== "investigation");
+    // The 09:00 rule was followed by a memory write; only the 11:00 one is left.
+    expect(c.map((x) => x.text)).toEqual([RULE]);
+    expect(c[0]).toMatchObject({ session: "sess-a", project: PROJECT, ts: "2026-11-20T11:00:00.000Z", title: "Trace the cache key", transcript: transcript("sess-a") });
+    expect(c[0]!.context.map((p) => [p.text, Boolean(p.here)])).toEqual([["from now on always check the cache key before blaming the test", false], [RULE, true]]);
+  });
+
+  test("a session that read much, changed little and wrote no note is a candidate; one that changed a lot is not", async () => {
+    session("sess-dig", "why does the widget suite take nine minutes", 45, 1);
+    session("sess-dig-2", "where is the quarantine table written", 60, 0);
+    session("sess-dig-3", "what calls the manifest reader", 44, 2);
+    session("sess-build", "add the retry counter to the importer", 45, 20);
+    session("sess-short", "what does this flag do", 5, 0);
+    await api.scan(cfg, { now: NOW });
+    const found = candidates().filter((c) => c.kind === "investigation");
+    expect(found.map((c) => c.session).sort()).toEqual(["sess-dig", "sess-dig-2", "sess-dig-3"]);
+    expect(bySession("sess-dig")).toMatchObject({ text: "why does the widget suite take nine minutes", title: "Dig: sess-dig", calls: { looked: 45, changed: 1 }, project: PROJECT });
+    // sess-a read little and wrote a note: its rule is a candidate, the session itself is not.
+    expect(found.some((c) => c.session === "sess-a")).toBe(false);
+  });
+
+  test("a proposal is staged in the data folder with its provenance, and the memory folder is left as it was", () => {
+    const before = memory();
+    const c = bySession("sess-a")!;
+    const p = api.propose(cfg, { candidate: c.id, name: "importer-retry-once", description: "Retry the importer at most once", type: "feedback", body: "Zero second attempts for the nightly ingest.\n\n**Why:** a second attempt pages the owner twice.", by: "reader-1" }, { now: NOW });
+    expect(p).toMatchObject({ candidate: c.id, project: PROJECT, file: "feedback_importer_retry_once.md", session: "sess-a", sourcePrompt: RULE, promptAt: "2026-11-20T11:00:00.000Z", proposedAt: NOW.toISOString(), by: "reader-1", path: staged(p.id) });
+    const fm = parseFrontmatter(readFileSync(staged(p.id), "utf8"));
+    expect(fm.data).toMatchObject({ name: "importer-retry-once", metadata: { type: "feedback", originSessionId: "sess-a" }, proposal: { candidate: c.id, sourcePrompt: RULE, by: "reader-1", verdict: p.verdict } });
+    expect(fm.body).toContain("Zero second attempts");
+    expect(memory()).toEqual(before);
+    // A candidate with a proposal waiting is not listed again, and the status says one is waiting.
+    expect(bySession("sess-a")).toBeUndefined();
+    expect(api.listProposals(cfg).map((x) => x.id)).toEqual([p.id]);
+    expect(api.status(cfg, NOW).proposalsWaiting).toBe(1);
+    expect(() => api.propose(cfg, { candidate: "nope", name: "n", description: "d", type: "feedback", body: "b" })).toThrow("No such candidate");
+    expect(() => api.propose(cfg, { candidate: bySession("sess-dig")!.id, name: "n", description: "d", type: "feedback", body: "b", file: "MEMORY.md" })).toThrow("Not a usable note file name");
+  });
+
+  test("a proposal on a subject a note already holds is staged as an update to that note", () => {
+    const held = readFileSync(join(fx.memory, "feedback_no_force_push.md"), "utf8");
+    const p = api.propose(cfg, { candidate: bySession("sess-dig")!.id, name: "force-push", description: "Never force push a shared branch", type: "feedback", body: parseFrontmatter(held).body }, { now: NOW });
+    expect(p).toMatchObject({ verdict: "update-existing", updates: "feedback_no_force_push.md", related: ["feedback_no_force_push.md"] });
+    expect(api.listProposals(cfg).find((x) => x.id === p.id)).toMatchObject({ updates: "feedback_no_force_push.md", verdict: "update-existing" });
+  });
+
+  test("accepting writes the note and its index line, or adds to the note it updates; both back up first and are logged", () => {
+    const [fresh, update] = ["feedback_importer_retry_once.md", "feedback_force_push.md"].map((f) => api.listProposals(cfg).find((p) => p.file === f)!);
+    const index = readFileSync(join(fx.memory, "MEMORY.md"), "utf8");
+
+    const a = api.acceptProposal(cfg, fresh.id.slice(0, 8), { now: NOW });
+    expect(a).toMatchObject({ wrote: fresh.file, updated: undefined, indexLine: "- [importer-retry-once](feedback_importer_retry_once.md) — Retry the importer at most once" });
+    expect(existsSync(a.backup!)).toBe(true);
+    const note = parseFrontmatter(readFileSync(join(fx.memory, fresh.file), "utf8"));
+    expect(note.data).toMatchObject({ name: "importer-retry-once", description: "Retry the importer at most once", metadata: { type: "feedback", originSessionId: "sess-a" } });
+    expect(note.data.proposal).toBeUndefined();
+    expect(note.body).toContain(`> From session sess-a, 2026-11-20: "${RULE}"`);
+    expect(readFileSync(join(fx.memory, "MEMORY.md"), "utf8")).toBe(`${index}${a.indexLine}\n`);
+
+    const held = readFileSync(join(fx.memory, "feedback_no_force_push.md"), "utf8");
+    const b = api.acceptProposal(cfg, update.id, { now: NOW });
+    expect(b).toMatchObject({ wrote: undefined, updated: "feedback_no_force_push.md", indexLine: undefined });
+    const now = readFileSync(join(fx.memory, "feedback_no_force_push.md"), "utf8");
+    expect(now.startsWith(held.trimEnd())).toBe(true);
+    expect(now).toContain("## Added 2026-12-04\n\n> From session sess-dig, 2026-12-02");
+    expect(existsSync(join(fx.memory, "feedback_force_push.md"))).toBe(false);
+
+    expect(ledger("accept").map((e) => [e.file, e.detail.session, e.detail.sourcePrompt, e.detail.by])).toEqual([
+      [fresh.file, "sess-a", RULE, "reader-1"],
+      ["feedback_no_force_push.md", "sess-dig", "why does the widget suite take nine minutes", "reader"],
+    ]);
+    expect(api.listProposals(cfg)).toEqual([]);
+    expect(existsSync(join(fx.dataDir, "proposals/accepted", `${fresh.id}.md`))).toBe(true);
+    // Accepted candidates stay out of the next pass.
+    expect(candidates().map((c) => c.session).sort()).toEqual(["sess-dig-2", "sess-dig-3"]);
+  });
+
+  test("a proposal whose file exists in memory is refused unless it is told where to go", () => {
+    const p = api.propose(cfg, { candidate: bySession("sess-dig-3")!.id, name: "manifest reader", description: "Zebra xylophone quartz", type: "reference", body: "Quartz zebra xylophone.", file: "reference_bare.md" }, { now: NOW });
+    expect(p.verdict).toBe("clear");
+    expect(() => api.acceptProposal(cfg, p.id, { now: NOW })).toThrow("exists in memory already");
+    expect(() => api.acceptProposal(cfg, p.id, { into: "no_such.md", now: NOW })).toThrow("No such note");
+    expect(api.listProposals(cfg).map((x) => x.id)).toEqual([p.id]);
+  });
+
+  test("rejecting needs a reason, is logged, and the candidate is not listed again", () => {
+    const p = api.listProposals(cfg)[0]!;
+    expect(() => api.rejectProposal(cfg, p.id, " ")).toThrow("Rejecting needs a reason");
+    expect(api.rejectProposal(cfg, p.id, "applied to that task only", { now: NOW })).toMatchObject({ candidate: p.candidate, proposal: p.id });
+    expect(existsSync(join(fx.dataDir, "proposals/rejected", `${p.id}.md`))).toBe(true);
+    // A candidate nobody wrote a proposal for can be dropped the same way.
+    const c = bySession("sess-dig-2")!;
+    api.rejectProposal(cfg, c.id, "a question, not a finding", { by: "reader-1", now: NOW });
+    expect(ledger("reject").map((e) => [e.detail.candidate, e.detail.reason, e.detail.by])).toEqual([[p.candidate, "applied to that task only", "librarian"], [c.id, "a question, not a finding", "reader-1"]]);
+    expect(candidates()).toEqual([]);
+    expect(api.status(cfg, NOW).proposalsWaiting).toBe(0);
+    expect(() => api.rejectProposal(cfg, "nope", "r")).toThrow("No proposal or candidate matches");
+  });
+});
+
 describe("documentation stays in step with the code", () => {
   const kit = join(import.meta.dir, "..");
   const read = (p: string) => readFileSync(join(kit, p), "utf8");
@@ -740,7 +861,7 @@ describe("documentation stays in step with the code", () => {
     expect(named.filter((n) => typeof (api as Record<string, unknown>)[n] !== "function")).toEqual([]);
   });
   test("every error message a user can see has an entry in troubleshooting", () => {
-    const src = ["src/api.ts", "src/config.ts", "src/librarian.ts"].map(read).join("\n");
+    const src = ["src/api.ts", "src/config.ts", "src/librarian.ts", "src/reflect.ts", "src/scan.ts", "src/schedule.ts"].map(read).join("\n");
     // The fixed opening words of each message, up to the first interpolation or the end.
     const openings = [...src.matchAll(/throw new Error\(\s*[`'"]((?:\\.|[^`'"$\\])+)/g)].map((m) => m[1]!.replace(/\\(.)/g, "$1").trim()).filter((o) => o.length >= 12);
     expect(openings.length).toBeGreaterThan(6);

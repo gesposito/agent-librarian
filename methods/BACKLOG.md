@@ -31,11 +31,12 @@ What the sources do not say, so that nobody looks for it there:
 | [M05](M05-contradictions-nominate-read-flag.md) | Contradictions: nominate, read, flag | used, in code |
 | [M06](M06-librarian-pass.md) | The librarian pass: queue, read, decide, apply, restore | used, in code; first pass done |
 | [M07](M07-write-time-check.md) | Check a draft before writing it | used, in code; a hook runs it, once the owner adds the hook |
-| [M08](M08-mine-unsaved-lessons.md) | Mine lessons the user gave that nobody wrote down | used, in code; candidates not yet read |
+| [M08](M08-mine-unsaved-lessons.md) | Mine lessons the user gave that nobody wrote down | used, in code; read through M13 |
 | [M09](M09-tool-usage-to-catalog.md) | Mine tool usage into a catalog grouped by intent | used, in code |
 | [M10](M10-one-api-three-wrappers.md) | One set of functions, three thin wrappers (code, CLI, MCP) | used, in code |
 | [M11](M11-validate-a-check-before-trusting-it.md) | Validate a check before trusting it | used; precision is measured in code |
 | [M12](M12-bootstrap-a-new-machine.md) | Bootstrap a new machine | written; run once |
+| [M13](M13-reflect-on-what-sessions-left-unsaved.md) | Reflect: propose notes from what sessions left unsaved | in code; no real candidates read yet |
 
 ## Not yet done
 
@@ -43,7 +44,6 @@ Each is an OpenSpec change under `openspec/changes/` with its own proposal and t
 
 | Change | What it adds | Why it is next |
 | --- | --- | --- |
-| `add-reflection-pass` | An offline pass that turns unsaved lessons and recent sessions into proposed notes | M08 finds candidates; nobody reads them yet |
 | `extend-staleness-sources` | Checks against code symbols and ticket states; reading other harnesses' memory stores | Paths and pull requests are the only ground truth checked so far |
 
 ## Follow-ups
@@ -54,6 +54,7 @@ Evidence that only time can give. Each is added to the card named when it exists
 | --- | --- | --- |
 | two weeks with the write-time hook on | read twenty firings in `hook.jsonl` and say whether the advice was mostly right, and what the thresholds should be | [M07](M07-write-time-check.md) |
 | a month of scheduled scans | say in the first-use paragraph whether a run was ever missed and what the scan log showed | [M02](M02-digest-transcripts-before-they-expire.md) |
+| the first reflection pass on real sessions | read the first candidates by hand; say what share was worth a note, which kind of candidate earned its place, and whether the investigation threshold fits | [M13](M13-reflect-on-what-sessions-left-unsaved.md) |
 
 ## Adding a method
 

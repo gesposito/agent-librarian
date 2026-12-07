@@ -1,6 +1,6 @@
 ---
 name: librarian
-description: Memory hygiene for agent notes. Use before writing or updating a memory note (check for an existing note and for collisions), when a recalled note may be out of date, when two notes disagree, when asked to prune, distill, audit or clean up memory, and when asked which tool, skill or MCP server fits a task or which ones are unused.
+description: Memory hygiene for agent notes. Use before writing or updating a memory note (check for an existing note and for collisions), when a recalled note may be out of date, when two notes disagree, when asked to prune, distill, audit or clean up memory, when asked what past sessions taught that was never written down, and when asked which tool, skill or MCP server fits a task or which ones are unused.
 ---
 
 # Librarian
@@ -96,9 +96,40 @@ Run one when asked to prune or audit, or when `librarian status` shows a long re
 
 Do not apply while another session is in the middle of writing the same notes or the index. Do not delete a note by hand: an archive can be restored and a deletion cannot.
 
-## Lessons nobody wrote down
+## A reflection pass
 
-`librarian unsaved --days 60` lists standing rules and corrections the user gave ("from now on…", "no, never…") after which no note was written. Read each in its session context, and write a note for the ones that still hold, following the write-time rules above.
+Pruning removes; this pass adds. Run one when asked what past sessions taught that nobody wrote down, or after a librarian pass. It proposes notes. It never writes to memory: that takes the user's word, one proposal at a time.
+
+1. **Gather.** `librarian reflect --days 30 --json`. Each candidate has an id, a kind, the prompts around it in its session, and the transcript's path while the harness still keeps it.
+
+   | Kind | What it is |
+   | --- | --- |
+   | `durable` | A standing rule the user gave ("from now on…", "never…") after which no note was written. |
+   | `correction` | A prompt that opens by refusing or naming a mistake, after which no note was written. |
+   | `investigation` | A session that read and searched a great deal, changed little, and wrote no note. |
+
+2. **Judge each.** Read the prompts. Open the transcript when there is one; for an investigation you must, because the prompts say what was asked and not what was found. Most candidates are not worth a note. Worth one: a rule that will apply again, a trap, a measured number, where something lives, a decision and its reason. Not worth one: a rule for that task only, a question answered and done, something the repo's own files already say.
+3. **Write the proposals.** One entry per candidate in a JSON file: a note, or the reason there is none. Write each note by the rules of "When you are about to write a note", step 4, and say in the body what it rests on: the user's words with their date, or what the session checked.
+
+   ```json
+   [
+     {
+       "candidate": "b466e0b8331d",
+       "name": "importer-retry-once",
+       "description": "Retry the importer at most once",
+       "type": "feedback",
+       "body": "Never retry the importer more than once.\n\n**Why:** a second retry pages the owner twice. Said by the user on 2026-11-20.\n**How to apply:** let the batch fail after the first retry."
+     },
+     { "candidate": "0c1d2e3f4a5b", "reject": "applied to that task only" }
+   ]
+   ```
+
+   Give every candidate you read an entry. One you skip comes back on the next pass.
+4. **Stage them.** `librarian propose notes.json`. Each note goes to the data folder with its provenance, and the draft check runs on it. `update-existing` means a note already holds the subject: the proposal is staged as an addition to it. `read-first` names notes to read; if the proposal disagrees with one, say so in its body, and see "When two notes disagree".
+5. **Show the user.** `librarian proposals` lists what is waiting; each proposal is a file the user can open. Give them the list and wait.
+6. **On their word.** `librarian accept <proposal>` writes the note and adds its line at the end of `MEMORY.md`, or adds a dated section to the note it updates. Move the index line where it belongs and keep it short. `librarian reject <proposal> --reason "…"` drops one. Run neither for a proposal the user has not ruled on.
+
+**Brief for a reader.** When you hand the candidates to a subagent, give it read-only tools and this: "For each candidate, read its prompts and, where a path is given, the transcript. Decide whether it holds a lesson a future session needs. Return one JSON entry per candidate: either `candidate`, `name`, `description`, `type` and `body` for a note, or `candidate` and `reject` with the reason. One fact per note, absolute dates, and say what the fact rests on. Do not write any file in a memory folder."
 
 ## Which tool for this?
 

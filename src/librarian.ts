@@ -98,9 +98,9 @@ export type DecisionEvent = {
   by: string;
 };
 
-/** `backfill` completes an older decision with the checks a report of its day shows; the decision's own line is never rewritten. */
+/** `accept` and `reject` close a proposal of the reflection pass. `backfill` completes an older decision with the checks a report of its day shows; the decision's own line is never rewritten. */
 export type ApplyEvent = {
-  event: "apply" | "restore" | "flag" | "unflag" | "relink" | "backfill";
+  event: "apply" | "restore" | "flag" | "unflag" | "relink" | "backfill" | "accept" | "reject";
   id: string;
   ts: string;
   project: string;
@@ -125,6 +125,9 @@ export function readLedger(cfg: Config): LedgerEvent[] {
 function append(cfg: Config, e: LedgerEvent): void {
   appendFileSync(ledgerPath(cfg), JSON.stringify(e) + "\n");
 }
+
+/** For the other parts of the kit that change memory and must leave a record: the reflection pass. */
+export const appendLedger = append;
 
 const newId = (seed: string): string => sha(`${seed}|${Date.now()}|${Math.random()}`);
 

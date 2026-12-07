@@ -19,14 +19,14 @@ A repeated option collects its values: `--stale "a" --stale "b"`.
 
 ## Commands at a glance
 
-| Look | Use | Decide | Other |
-| --- | --- | --- | --- |
-| [`sources`](#sources) | [`recall`](#recall) | [`decide`](#decide) | [`doctor`](#doctor) |
-| [`scan`](#scan), [`schedule`](#schedule) | [`check`](#check) | [`flag`](#flag), [`unflag`](#unflag) | [`mcp`](#mcp) |
-| [`status`](#status), [`audit`](#audit) | [`tools`](#tools) | [`apply`](#apply) | [`help`](#help) |
-| [`queue`](#queue), [`note`](#note) | | [`restore`](#restore), [`relink`](#relink), [`backup`](#backup) | |
-| | | [`backfill`](#backfill) | |
-| [`unsaved`](#unsaved) | | | |
+| Look | Use | Decide | Add | Other |
+| --- | --- | --- | --- | --- |
+| [`sources`](#sources) | [`recall`](#recall) | [`decide`](#decide) | [`reflect`](#reflect) | [`doctor`](#doctor) |
+| [`scan`](#scan), [`schedule`](#schedule) | [`check`](#check) | [`flag`](#flag), [`unflag`](#unflag) | [`propose`](#propose) | [`mcp`](#mcp) |
+| [`status`](#status), [`audit`](#audit) | [`tools`](#tools) | [`apply`](#apply) | [`proposals`](#proposals) | [`help`](#help) |
+| [`queue`](#queue), [`note`](#note) | | [`restore`](#restore), [`relink`](#relink), [`backup`](#backup) | [`accept`](#accept), [`reject`](#reject) | |
+| | | [`backfill`](#backfill) | | |
+| [`unsaved`](#unsaved) | | | | |
 
 ---
 
@@ -141,6 +141,8 @@ Decisions logged: 0 · pending apply: 0
 
 When the last scan is older than half the transcript retention period, a line starting with `!!` comes second. It says how many transcripts have no digest yet and on which day the harness is due to delete the oldest.
 
+When proposals of the [reflection pass](#add) wait for a ruling, the last line also says how many.
+
 The `Pull-request states` line says where the pull-request findings come from: the last scan looked them up, or it reused the states of an earlier lookup, with its date.
 
 `status --checks` prints one row per check instead: of the notes that check had nominated and a reader then ruled on, how many were ruled anything other than `keep`.
@@ -239,7 +241,7 @@ $ librarian unsaved --days 400
 2026-11-20 11:00  durable    sess-a  no, never retry the importer more than once
 ```
 
-`durable` is a standing rule ("always", "never", "from now on"); `correction` is a prompt that opens by refusing or naming a mistake. These are candidates picked by keyword. Read each before writing a note from it.
+`durable` is a standing rule ("always", "never", "from now on"); `correction` is a prompt that opens by refusing or naming a mistake. These are candidates picked by keyword. Read each before writing a note from it. [`reflect`](#reflect) lists the same candidates with the prompts around them and takes them through proposals.
 
 ---
 
@@ -496,6 +498,119 @@ librarian backfill [--dry-run]
 Every decision now stores the checks that had a finding on the note when it was ruled on. For an older decision, `backfill` takes them from the reading list that `audit` wrote on that day or, failing that, on the latest day before it (`<data>/reports/<date>/queue.jsonl`). A note that list does not hold had nothing counting against it. A decision with no report on or before its day is left as it is and listed.
 
 The decision log is only appended to: each completed decision gets one new `backfill` line. Running it twice changes nothing. `--dry-run` lists what would be recorded.
+
+---
+
+## Add
+
+The reflection pass: the half of memory upkeep that adds notes. `reflect` lists what sessions left unsaved, a reader judges each candidate and stages proposed notes with `propose`, and you rule on them with `accept` and `reject`. Only `accept` writes to a memory folder. The method is in [M13](../methods/M13-reflect-on-what-sessions-left-unsaved.md).
+
+### reflect
+
+Candidates for new notes, each with enough of its session to judge it.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--days <n>` | 30 | How far back. |
+| `--top <n>` | 40 | How many. |
+| `--project <key>` | all projects | Only candidates of this project. |
+
+```
+$ librarian reflect --days 400
+b466e0b8331d  durable       2026-11-20 11:00  session sess-a  "Trace the cache key"
+      from now on always check the cache key before blaming the test
+    > no, never retry the importer more than once
+      transcript: ~/.claude/projects/-fixture-repo/sess-a.jsonl
+
+1 candidate(s). A reader judges each and stages a note with `librarian propose`, or drops it with `librarian reject <id> --reason`. Nothing here has been written to memory.
+```
+
+Three kinds of candidate:
+
+| Kind | What it is |
+| --- | --- |
+| `durable` | A standing rule you gave ("always", "never", "from now on") with no memory write in the hour after it. The same list as [`unsaved`](#unsaved). |
+| `correction` | A prompt that opens by refusing or naming a mistake, with no memory write after it. |
+| `investigation` | A session that made 40 or more reading, searching and shell calls, at most a quarter as many edits, and wrote no note at all. Its line shows the counts, and the prompts shown are the last ones of the session. |
+
+The first column is the candidate's id. The prompt marked `>` is the candidate; the others are the prompts around it in the same session. When the transcript is still on disk its path is shown, and the reader should open it. `--json` gives the full prompts.
+
+A candidate leaves the list when it has a proposal waiting, or when it was accepted or rejected. Reads: the index. Writes: nothing.
+
+### propose
+
+Stage the notes a reader proposes. Takes a JSON array, or one JSON object per line, from a file or from standard input (`-`).
+
+```
+librarian propose <notes.json | -> [--by <who>]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `candidate` | The id from `reflect`. Required. |
+| `name`, `description`, `type`, `body` | The note, as it would be written: `type` is `user`, `feedback`, `project` or `reference`. |
+| `file` | The file name in the memory folder. Default: `<type>_<name>.md`. |
+| `by` | Who proposes it. Default: `--by`, or `reader`. |
+| `reject` | Instead of a note: the reason this candidate is not worth one. It is logged, as with [`reject`](#reject). |
+
+```
+$ librarian propose notes.json
+1b6c1b234c15  clear            feedback_importer_retry_once.md
+Staged 1 proposal(s) in ~/.local/share/agent-librarian/proposals. Memory is unchanged: `librarian accept <proposal>` writes one.
+```
+
+Each proposal is one file in `<data>/proposals/`: the note as it would be written, plus a `proposal:` block in its frontmatter holding the candidate, the project, the target file, the prompt it came from and when that was said, who proposed it and when, and what the draft check said. The session is in `metadata.originSessionId`.
+
+The second column is the verdict of the [draft check](#check) run on the proposal: `clear`, `read-first`, or `update-existing`. With `update-existing`, the proposal is staged as an addition to the note that already covers the subject, named after `->`.
+
+Reads: the index. Writes: files in `<data>/proposals/`, and one log line per `reject` entry. Never a memory folder.
+
+### proposals
+
+The proposals waiting for your ruling, oldest first.
+
+```
+$ librarian proposals
+1b6c1b234c15  clear            feedback_importer_retry_once.md  (feedback, proposed 2026-12-07 by reader)
+    Retry the importer at most once
+    from session sess-a, 2026-11-20: "no, never retry the importer more than once"
+```
+
+A proposal that would update a note says `would be added to <note>`. One whose check said `read-first` lists the notes to read. To read a proposal in full, open its file: the id is the file name. [`status`](#status) shows how many are waiting.
+
+### accept
+
+Put one proposal into memory. The proposal is named by its id, the first characters of it, or its file name.
+
+```
+librarian accept <proposal> [--into <note.md>] [--new]
+```
+
+| Case | What is written |
+| --- | --- |
+| A new note | The note, ending with a quoted line that names the session, the date and the prompt it came from; and one line at the end of `MEMORY.md`: `- [name](file.md) — description`. Move the line under the right heading if your index has headings. |
+| An update (`update-existing`, or `--into <note.md>`) | A section `## Added <date>` at the end of the existing note, with the same quoted line and the proposal's body. Nothing else in that note changes, and no index line is added. |
+
+`--new` writes a proposal staged as an update as its own note instead. A proposal whose file already exists in memory is refused unless `--into` says to add to it.
+
+```
+$ librarian accept 1b6c1b
+Backup: ~/.local/share/agent-librarian/backups/-fixture-repo-2026-12-07T09-32-54-089Z.tgz
+Wrote feedback_importer_retry_once.md and its line in MEMORY.md.
+```
+
+The memory folder is backed up first. The action is logged in `decisions.jsonl` as an `accept` line with the proposal's provenance, and the proposal's file moves to `<data>/proposals/accepted/`. To undo: delete the note and its index line, or restore the backup.
+
+### reject
+
+Drop a proposal, or a candidate nobody proposed a note for. `--reason` is required.
+
+```
+$ librarian reject 1b6c1b --reason "applied to that task only"
+Rejected feedback_importer_retry_once.md: candidate b466e0b8331d will not be listed again.
+```
+
+The reason is logged in `decisions.jsonl` as a `reject` line, and the proposal's file moves to `<data>/proposals/rejected/`. The candidate does not come back in a later `reflect`.
 
 ---
 

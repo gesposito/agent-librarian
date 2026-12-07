@@ -146,7 +146,20 @@ Kinds: `stale`, `contradiction`, `unverified`. A flag warns the next reader, whe
 | `flag`, `decide … refresh --stale`, `decide … contradiction` | adds one line to a note | `unflag` |
 | `apply` | archive, demote, merge, distill, after a backup of the whole memory folder | `restore <file>`; the backup is a last resort |
 | `relink` | changes the target of links to an archived note | `relink` back, once the note is restored, or edit the links |
+| `accept` | writes a proposed note and its index line, or appends a dated section to the note it updates, after a backup | delete the note and its line, or cut the section; the backup is a last resort |
 
 Everything else only reads your files and writes to the data folder. That includes the write-time hook: it runs the draft check when a session writes a note, tells the agent what it found, and changes nothing.
 
 `apply` skips a note that was edited after its verdict was logged, because the verdict was about an older text.
+
+## Proposals
+
+Pruning removes; the reflection pass adds. It has the same shape: code nominates, a reader judges, and the change waits for a ruling.
+
+| Step | Who | What happens |
+| --- | --- | --- |
+| `reflect` | code | Lists candidates: standing rules and corrections with no memory write after them, and sessions that read much, changed little and wrote no note. Each comes with the prompts around it. |
+| `propose` | a reader | For each candidate worth a note, stages the note in the data folder with its provenance: the session, the prompt, when it was said, who proposes it. The draft check runs on it; a lesson already on file is staged as an update to that note. A candidate not worth a note is dropped with a reason. |
+| `accept`, `reject` | you | `accept` writes the note, or adds to the existing one. `reject` logs the reason. Either way the candidate is not listed again. |
+
+A candidate is picked by keyword or by counting calls, so most are not worth a note. That is what the reader is for. Nothing reaches a memory folder until a proposal is accepted, and a proposal nobody rules on stays where it is.

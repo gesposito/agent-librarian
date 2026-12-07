@@ -21,6 +21,8 @@ export { loadConfig } from "./config.ts";
 export { scan, readScanLog, ScanRunning } from "./scan.ts";
 export { scheduleEntry } from "./schedule.ts";
 export { hookConfig, memoryWriteAdvice, readHookLog } from "./hook.ts";
+export { acceptProposal, listProposals, propose, reflectCandidates, rejectProposal, type Accepted, type Candidate, type Proposal, type ProposalInput } from "./reflect.ts";
+import { listProposals } from "./reflect.ts";
 export { applyDecisions, backfillChecks, backupMemory, checkPrecision, decide, flagNote, relinkNotes, restoreNote, unflagNote, pendingDecisions } from "./librarian.ts";
 
 export type FindingRow = { project: string; file: string; check: string; severity: string; detail: string; related: string[] };
@@ -174,6 +176,8 @@ export type Status = {
     queue: number;
   }>;
   pendingDecisions: number;
+  /** Notes proposed by the reflection pass that nobody accepted or rejected yet. */
+  proposalsWaiting: number;
   decisionsLogged: number;
 };
 
@@ -189,6 +193,7 @@ export function status(cfg: Config, now = new Date()): Status {
       scan: scanHealth(cfg, now),
       projects: [],
       pendingDecisions: pendingDecisions(cfg).length,
+      proposalsWaiting: listProposals(cfg).length,
       decisionsLogged: readLedger(cfg).filter((e) => e.event === "decide").length,
     };
     for (const project of projects) {
@@ -316,6 +321,8 @@ export type DraftVerdict = "clear" | "update-existing" | "read-first";
 
 export type DraftCheck = {
   verdict: DraftVerdict;
+  /** The notes the verdict is about: the ones to update, or to read first. Empty when clear. */
+  existing: string[];
   related: Array<{
     file: string;
     name: string | null;
@@ -405,7 +412,7 @@ export function checkDraft(cfg: Config, draft: string, opts: { project?: string;
           : related.length
             ? "Loosely related notes exist. Skim the top ones; link to them with [[name]] instead of repeating what they say."
             : "Nothing on file overlaps this draft. Write it as a new note, with how you know it and today's date.";
-    return { verdict, related, advice };
+    return { verdict, existing: (covers.length ? covers : strong).map((r) => r.file), related, advice };
   } finally {
     db.close();
   }

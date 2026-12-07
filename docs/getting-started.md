@@ -109,6 +109,7 @@ The verdicts, and what each one does, are in [Concepts](concepts.md#verdicts). T
 | check a note before writing it | `librarian check draft.md` |
 | know which tool fits a task | `librarian tools "<task>"` |
 | see whether a pruning pass is due | `librarian status` |
+| see what past sessions taught that nobody wrote down | `librarian reflect`, then [the reflection pass](cli.md#add) |
 | keep the record complete | install the entry from `librarian schedule` once; or `librarian scan`, at least once per retention period |
 | refresh pull-request states | `librarian scan --gh` |
 
@@ -116,4 +117,4 @@ The verdicts, and what each one does, are in [Concepts](concepts.md#verdicts). T
 
 Once the skill is linked, an agent in Claude Code loads it when it is about to write a memory note, when you ask it to prune or audit memory, or when you ask which tool to use. You can also say "run a librarian pass on the top 12 notes".
 
-The agent may log decisions and add flags. It should run `apply` only after you have read `pending.md` in the report folder and said so. The skill tells it this.
+The agent may log decisions and add flags. It should run `apply` only after you have read `pending.md` in the report folder and said so. The same holds for the reflection pass: the agent may stage proposals, and runs `accept` only on your word. The skill tells it this.

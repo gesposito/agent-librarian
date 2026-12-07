@@ -22,5 +22,6 @@ None.
 
 ## Impact
 
-- New `librarian reflect`, `proposals`, `accept` and `reject` commands; a `proposals/` folder in the data folder.
+- New `librarian reflect`, `propose`, `proposals`, `accept` and `reject` commands; a `proposals/` folder in the data folder.
+- Accepted and rejected proposals are new event kinds in the decision log.
 - Reading transcripts in full needs them to still exist, so this depends on the scan schedule.

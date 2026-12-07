@@ -81,13 +81,14 @@ Everything the kit derives from your machine. It holds private text. Keep it out
 | Path | Holds | Safe to delete? |
 | --- | --- | --- |
 | `index.sqlite` | The index. | Notes and the catalog are rebuilt by `scan`. Session digests of transcripts that no longer exist are not: deleting the index loses them. |
-| `decisions.jsonl` | The decision log, one event per line, append-only. | No. It is the record of every change and what `restore` reads. |
+| `decisions.jsonl` | The decision log, one event per line, append-only: decisions, what `apply` did, flags, and each accepted or rejected proposal. | No. It is the record of every change and what `restore` reads. |
 | `hook.jsonl` | One line per firing of the write-time hook on a memory file: time, project, file name, verdict, notes named, milliseconds. No note text. | Yes. |
 | `scans.jsonl` | One line per scan: when, scheduled or not, transcripts read, digests added and marked as deleted. | Yes. `doctor` then no longer knows when a scheduled scan last ran. |
 | `scan-schedule.log` | What the scheduled scan printed: one line per run, and any error. | Yes. |
 | `scan.lock` | Present while a scan runs. | Only when no scan is running. A lock whose process is gone is cleared by the next scan. |
+| `proposals/` | Notes proposed by the reflection pass and not yet ruled on, one file each. `proposals/accepted/` and `proposals/rejected/` keep the ones that were. | The waiting ones: only if you mean to drop them without a record; their candidates are then listed again. The other two folders: yes. |
 | `archive/<project>/` | Notes moved out by `apply`, and the full text of distilled notes. | Only when you are sure you will not restore them. |
-| `backups/` | A `.tgz` of the memory folder before each `apply`. | Old ones, yes. |
+| `backups/` | A `.tgz` of the memory folder before each `apply` and each `accept`. | Old ones, yes. |
 | `reports/<date>/` | Reports written by `audit`. | Yes. |
 
 To take everything back from a backup by hand:

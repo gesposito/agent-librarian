@@ -62,6 +62,30 @@ The archive file was removed. Take the note from the backup named in the message
 **`No archive record for …`**
 The note was never archived, merged or distilled by this tool.
 
+**`No such candidate: …`**
+`propose` was given an id that `reflect` does not know. Ids come from the first column of `librarian reflect`; they change only if the session's transcript is digested again with a different timestamp.
+
+**`A proposal needs a name, a description and a body.`**
+One entry of the file given to `propose` lacks one of them. To drop a candidate instead, give `"reject": "<reason>"` in its entry.
+
+**`A proposal's type is one of user, feedback, project, reference.`**
+The entry's `type` is missing or misspelt.
+
+**`Not a usable note file name: …`**
+The entry's `file` must be a plain `.md` file name with no folder, and not `MEMORY.md` or an `index_` file.
+
+**`No such proposal: …`** or **`"…" matches 2 proposals. Give more of the id.`**
+`accept` and `reject` take the id from `librarian proposals`, or its first characters, or the proposal's file name.
+
+**`… exists in memory already. Accept with --into … to add to it, or reject the proposal.`**
+A note with the proposal's file name was written since the proposal was staged, or the reader chose a name in use. `--into <note.md>` appends the proposal to that note under a dated heading.
+
+**`Rejecting needs a reason: it is what keeps the candidate from coming back unexplained.`**
+Add `--reason "…"`.
+
+**`No proposal or candidate matches "…".`**
+`reject` takes a proposal's id or a candidate's id. `librarian proposals` and `librarian reflect` list them. A candidate that was already accepted or rejected is no longer listed.
+
 **Install prints `STOP … exists and is not this kit's link`**
 Something else is at `~/.claude/skills/librarian` or `~/.local/bin/librarian`. Move it away and run the install again. The script never overwrites.
 

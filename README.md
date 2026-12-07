@@ -55,6 +55,8 @@ Without the install step, every command works as `bun run src/cli.ts <command>`.
 | `recall "<words>"` | search notes; hits carry age, grade and cautions. `--sessions` searches past prompts |
 | `check <file \| ->` | before writing a note: what on file overlaps or may collide |
 | `unsaved` | standing rules and corrections the user gave that no note followed |
+| `reflect`, `propose` | what sessions left unsaved, with context; stage the notes a reader proposes from it |
+| `proposals`, `accept`, `reject` | rule on staged proposals; only `accept` writes to memory, after a backup |
 | `tools "<task>"` | which tool fits; `--status unused`, `--summary` |
 | `decide` | log a verdict with a reason; `--batch` takes a reader's file |
 | `flag`, `unflag` | a visible warning line in a note |
@@ -69,7 +71,7 @@ Without the install step, every command works as `bun run src/cli.ts <command>`.
 | | |
 | --- | --- |
 | This folder | code, specs, method cards, a synthetic test fixture. Nothing private. |
-| `~/.local/share/agent-librarian` | the index, session digests, the decision log, the scan log, reports, the archive, backups. Private. |
+| `~/.local/share/agent-librarian` | the index, session digests, the decision log, the scan log, reports, staged proposals, the archive, backups. Private. |
 | `~/.config/agent-librarian/config.json` | this machine's repos, script folders, in-house intent rules, review ages |
 
 ## Folders

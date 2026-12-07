@@ -38,7 +38,7 @@ if (check.verdict !== "clear") console.log(check.advice);
 | --- | --- |
 | `loadConfig(overrides?)` | The configuration: defaults, then the machine config file, then `overrides`, then environment variables. |
 | `defaultProject(cfg, wanted?)` | A project key. `wanted` may be a key, its ending, or a part of one. Without it: the project with the most notes. |
-| `status(cfg)` | `Status`: last scan, session window, scan health, when pull-request states were last looked up, per-project counts, decisions logged and pending. |
+| `status(cfg)` | `Status`: last scan, session window, scan health, when pull-request states were last looked up, per-project counts, decisions logged and pending, proposals waiting. |
 | `scanHealth(cfg)` | `ScanHealth`: age of the last scan, the retention period, transcripts with no digest yet, the day the oldest is due to be deleted, and a `warning` when the scan is late. Works without an index. |
 | `retentionDays(cfg)` | How many days the harness keeps a transcript. |
 | `readScanLog(cfg)` | `ScanLogEntry[]`: one entry per scan, oldest first. |
@@ -53,6 +53,8 @@ if (check.verdict !== "clear") console.log(check.advice);
 | `readHookLog(cfg)` | One entry per firing of the hook on a file in a memory folder. |
 | `findingsFor(cfg, { project?, check? })` | `FindingRow[]`: `file`, `check`, `severity`, `detail`, `related`. |
 | `unsavedLessons(cfg, { project?, sinceDays?, k? })` | `UnsavedLesson[]`: `session`, `ts`, `text`, `kind`. |
+| `reflectCandidates(cfg, { sinceDays?, project?, k? })` | `Candidate[]`: what sessions left unsaved, each with `id`, `kind` (`durable`, `correction` or `investigation`), `session`, `project`, `ts`, `text`, the prompts around it in `context`, and the `transcript` path while it exists. Candidates with a proposal waiting, accepted or rejected are left out. |
+| `listProposals(cfg)` | `Proposal[]`: the staged proposals not yet ruled on, with their provenance and the draft check's `verdict`, `updates` and `related`. |
 | `tools(cfg, { query?, intent?, kind?, status?, k? })` | `ToolEntry[]`: `name`, `kind`, `scope`, `intent`, `usage`, `status`, `invoke`. |
 | `catalogSummary(cfg)` | Counts by kind and intent, the window, and recommendations. |
 | `pendingDecisions(cfg, project?)` | Decisions `applyDecisions` has yet to execute. |
@@ -73,12 +75,15 @@ Most read functions also accept `now` in their options, to compute ages as of an
 | `applyDecisions(cfg, project, { dryRun?, only? })` | Backs up, then executes pending decisions. Returns what was done to each note. |
 | `restoreNote(cfg, project, file)` | Undoes one applied change. |
 | `relinkNotes(cfg, project, from, to, { dryRun? })` | Points links to an archived note at another note. Returns the notes touched. |
+| `propose(cfg, { candidate, name, description, type, body, file?, by? })` | Stages one proposed note in `<data>/proposals/`, with the candidate's session and prompt and the draft check's verdict. Returns the `Proposal`. Writes nothing to memory. |
+| `acceptProposal(cfg, ref, { into?, asNew? })` | Backs up, then writes the proposal as a new note with its index line, or appends it to the note it updates. Logs an `accept` event with the provenance. |
+| `rejectProposal(cfg, ref, reason, { by? })` | Drops a proposal, or a candidate by its id. Throws without a reason. Logs a `reject` event; the candidate is not listed again. |
 
-`flagNote`, `unflagNote`, `applyDecisions`, `restoreNote` and `relinkNotes` change files in the memory folder. Everything else writes only to the data folder.
+`flagNote`, `unflagNote`, `applyDecisions`, `restoreNote`, `relinkNotes` and `acceptProposal` change files in the memory folder. Everything else writes only to the data folder.
 
 ## Types
 
-The types are exported from `src/api.ts`, `src/librarian.ts` (decisions, lessons, flags) and `src/catalog.ts` (tool entries). They are the reference; the JSON printed by `--json` on the command line has the same shape.
+The types are exported from `src/api.ts`, `src/librarian.ts` (decisions, lessons, flags), `src/reflect.ts` (candidates, proposals) and `src/catalog.ts` (tool entries). They are the reference; the JSON printed by `--json` on the command line has the same shape.
 
 ## Stability
 
