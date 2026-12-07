@@ -20,6 +20,12 @@ Only one scan runs at a time. Wait for the other one. If that process is gone an
 **`A scheduled scan stays offline: leave out the pull-request lookup.`**
 `scan --scheduled` was given `--gh`. The schedule must work with no network. Run `librarian scan --gh` by hand when you want fresh pull-request states.
 
+**`A scheduled scan stays offline: leave out the ticket lookup.`**
+`scan --scheduled` was given `--tickets`. Run `librarian scan --tickets` by hand; the scheduled scan reuses the states it remembers.
+
+**`No ticket lookup is configured: set ticketCommand in the machine config.`**
+`scan --tickets` needs a command that prints a ticket's state. See [Configuration](configuration.md#checks-that-ask-a-command).
+
 **`Cannot read the time "…". Give it as HH:MM, for example 12:30.`**
 `schedule --at` takes a 24-hour time.
 
@@ -123,6 +129,18 @@ They match no intent rule. Add rules for your own tools; see [Configuration](con
 
 **Two skills are reported as `diverged`.**
 Two copies with different text are visible to one session: a project copy and a global one, or two in the same scope. Which one runs depends on load order. Keep one and link the other to it.
+
+## The checks on trial
+
+**No `stale.symbol-…` finding anywhere.** The check reads only two shapes: a quoted name next to a quoted path with a file extension ("`` `retryLimit` in `src/queue.ts` ``", "`` `src/queue.ts` exports `retryLimit` ``"), and a quoted `path:line`. Notes that speak of code more loosely are not read. The file must exist in the project's repo; a missing file is `stale.missing-path`.
+
+**No `stale.tool-option` finding.** Check that `toolHelp` names the tool exactly as notes write it, and that the command prints long options: run it yourself. A scan logs `tool help: … listed no option` when it does not. Short options (`-v`) are never checked.
+
+**No `stale.ticket-state` finding after `scan --tickets`.** Run the command by hand with one id: the first line it prints must be the state, and `ticketClosed` must match it for a closed ticket. The finding needs both a closed ticket and words of open work on the same line of the note.
+
+**A finding on trial does not show in `queue`.** By design: it has no weight yet. `librarian queue --check stale.symbol` lists the notes it names.
+
+**`sources` says a store is `not read: format not recognised`.** The other harness changed how it keeps memory, or the file is not what its name suggests. Nothing is wrong with your index; those notes are just not searched.
 
 ## The write-time hook
 

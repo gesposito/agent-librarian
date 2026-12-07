@@ -76,6 +76,8 @@ Returns a list of hits:
 
 `grade` is A to D: how traceable the note is. `cautions` lists findings and flags. A hit with cautions is a lead to verify, not a fact. See [Concepts](concepts.md).
 
+A hit that has `"source"` (for example `"codex"`) is a note another harness on the machine holds. It comes after this harness's own hits, its `project` is `store:<source>`, its `grade` is `-`, and no check has run on it. `note` cannot open it.
+
 With `sessions: true` each hit is `{ "session", "project", "ts", "text" }`: the opening of a prompt the user gave.
 
 ## note

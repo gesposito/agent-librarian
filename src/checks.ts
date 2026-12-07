@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
 import { buildResolver, lastTouched, slug, type Note } from "./memory.ts";
@@ -30,7 +30,20 @@ export type CheckInput = {
   prStates?: Map<number, PrState>;
   /** Notes the librarian moved out of this project, by file name. */
   archived?: Map<string, { date: string; into?: string; name?: string }>;
+  /** Ticket id -> state, as far as a lookup has told. Absent when no lookup was ever made. */
+  ticketStates?: Map<string, TicketState>;
+  /** Tool name -> the options its help text lists, for the tools the machine config names. */
+  toolOptions?: Map<string, Set<string>>;
 };
+
+export type TicketState = { state: string; closed: boolean };
+
+/**
+ * Checks on trial: new, and not yet sampled on real notes. Their findings are reported as context
+ * ("info"), so they neither add to a note's score nor show as a caution in recall. A check leaves the
+ * list, and gets a weight, once a reader has gone through a sample of its findings (methods/M11).
+ */
+export const ON_TRIAL = new Set(["stale.symbol-moved", "stale.symbol-gone", "stale.ticket-state", "stale.tool-option"]);
 
 /** Words that describe a moment, not a fact. In an old note they are probably no longer true. */
 const VOLATILE =
@@ -49,6 +62,8 @@ export type RepoIndex = {
   ignored: (paths: string[]) => Set<string>;
   /** Which of these paths any commit ever touched. A path git never knew was a local file, not code. */
   everTracked?: (paths: string[]) => Set<string>;
+  /** Files of the repo in which this word occurs: tracked files in a git repo, every text file otherwise. */
+  findWord: (word: string) => string[];
 };
 
 export function buildRepoIndex(root: string): RepoIndex {
@@ -58,6 +73,13 @@ export function buildRepoIndex(root: string): RepoIndex {
     root,
     topLevel: new Set(listDir(root)),
     tracked,
+    findWord: (word) => {
+      // Literal and whole-word: a name from a note must never act as a pattern.
+      const res = tracked
+        ? Bun.spawnSync(["git", "-C", root, "grep", "-l", "-w", "-F", "-I", "-e", word], { stdout: "pipe", stderr: "ignore", timeout: 15_000 })
+        : Bun.spawnSync(["grep", "-rlwIF", "--exclude-dir=.git", "--exclude-dir=node_modules", "-e", word, "."], { cwd: root, stdout: "pipe", stderr: "ignore", timeout: 15_000 });
+      return res.stdout.toString().split("\n").filter(Boolean).map((p) => p.replace(/^\.\//, "")).sort();
+    },
     ignored: (paths) => {
       if (!tracked || !paths.length) return new Set();
       const res = Bun.spawnSync(["git", "-C", root, "check-ignore", "--stdin"], { stdin: Buffer.from(paths.join("\n") + "\n"), stdout: "pipe", stderr: "ignore" });
@@ -137,6 +159,191 @@ export function classifyPaths(paths: string[], repo: RepoIndex | undefined, body
   return out;
 }
 
+// --- code symbols, ticket states, tool options: claims a note makes that other sources can contradict ---
+
+export type CodeRefs = {
+  /** `path:line` citations. For a range, the last line. */
+  lines: Array<{ path: string; line: number }>;
+  /** A name the note places in a file: "`retryLimit` in `src/queue.ts`". */
+  symbols: Array<{ symbol: string; path: string }>;
+};
+
+const FILE_TOKEN = /^(?:\.\/)?[\w.@+-]+(?:\/[\w.@+\[\]()-]+)*\/[\w.@+\[\]()-]*\.[A-Za-z][A-Za-z0-9]{0,5}$/;
+const IDENT = "[A-Za-z_$][\\w$]*(?:(?:\\.|::|#)[A-Za-z_$][\\w$]*)*";
+const SYMBOL_IN_FILE = new RegExp("`(" + IDENT + ")(?:\\(\\))?`[ \\t]*[(,]?[ \\t]*(?:(?:is|are|lives?|sits?|defined|declared|exported|implemented|found|set)[ \\t]+)?(?:in|at|from|inside)[ \\t]+`([^`\\n]{2,200})`", "g");
+const FILE_HAS_SYMBOL = new RegExp("`([^`\\n]{2,200})`[ \\t]+(?:exports?|defines?|declares?|implements?|has|holds|contains)[ \\t]+`(" + IDENT + ")(?:\\(\\))?`", "g");
+/** A name that is a file, not a symbol in one. */
+const FILE_NAME = /\.(?:mdx?|[cm]?[jt]sx?|json|ya?ml|py|rb|go|rs|sh|sql|toml|lock|txt|s?css|html|env)$/i;
+/** The note itself says the thing changed: quoting the old name is deliberate. */
+const SAYS_CHANGED = /\b(?:renamed|moved|removed|deleted|replaced|dropped|no longer|used to|was called|formerly|is gone|are gone|deprecated)\b/i;
+
+const stripLine = (t: string): string => t.replace(/:\d+(?:[-:]\d+)?$/, "").replace(/[.,;]+$/, "");
+
+/** What a note says about the inside of files: line citations, and names it places in a file. */
+export function extractCodeRefs(body: string): CodeRefs {
+  const out: CodeRefs = { lines: [], symbols: [] };
+  const seen = new Set<string>();
+  const push = (symbol: string, rawPath: string) => {
+    const path = stripLine(rawPath.trim());
+    // The last part is what the file has to contain: `Queue.retryLimit` is found as `retryLimit`.
+    const name = symbol.split(/\.|::|#/).pop()!;
+    if (name.length < 3 || FILE_NAME.test(symbol) || !FILE_TOKEN.test(path) || seen.has(`${name}|${path}`)) return;
+    seen.add(`${name}|${path}`);
+    out.symbols.push({ symbol: name, path });
+  };
+  for (const line of body.split("\n")) {
+    if (SAYS_CHANGED.test(line)) continue;
+    for (const m of line.matchAll(/`([^`\n]{2,200}?):(\d{1,6})(?:([-:])(\d{1,6}))?`/g)) {
+      const path = m[1]!.trim();
+      if (FILE_TOKEN.test(path) && !seen.has(`:${path}:${m[2]}`)) {
+        seen.add(`:${path}:${m[2]}`);
+        // `41-60` is a range, and its end must exist; `41:7` is a line and a column.
+        out.lines.push({ path, line: m[3] === "-" ? Math.max(Number(m[2]), Number(m[4])) : Number(m[2]) });
+      }
+    }
+    for (const m of line.matchAll(SYMBOL_IN_FILE)) push(m[1]!, m[2]!);
+    for (const m of line.matchAll(FILE_HAS_SYMBOL)) push(m[2]!, m[1]!);
+  }
+  return out;
+}
+
+export type CodeReport = {
+  /** References whose file was found and read. */
+  checked: number;
+  moved: Array<{ symbol: string; path: string; now: string[] }>;
+  gone: Array<{ symbol: string; path: string }>;
+  /** Line citations past the end of the file. */
+  pastEnd: Array<{ path: string; line: number; lines: number }>;
+};
+
+/** The file a note means by a repo-relative path: at the root, or the one tracked file that ends with it. */
+function fileInRepo(repo: RepoIndex, raw: string): string | undefined {
+  const rel = raw.replace(/^\.\//, "");
+  const direct = join(repo.root, rel);
+  try {
+    if (statSync(direct).isFile()) return direct;
+  } catch {
+    // not at the root
+  }
+  if (!repo.tracked) return undefined;
+  const hits = repo.tracked.split("\n").filter((p) => p.endsWith(`/${rel}`));
+  return hits.length === 1 ? join(repo.root, hits[0]!) : undefined;
+}
+
+/** Check line citations and named symbols against the files. A file that is missing is the path check's business. */
+export function checkCodeRefs(refs: CodeRefs, repo: RepoIndex | undefined): CodeReport {
+  const out: CodeReport = { checked: 0, moved: [], gone: [], pastEnd: [] };
+  if (!repo) return out;
+  const texts = new Map<string, string | undefined>();
+  const read = (path: string): string | undefined => {
+    if (!texts.has(path)) {
+      const file = fileInRepo(repo, path);
+      let text: string | undefined;
+      try {
+        if (file && statSync(file).size <= 1_000_000) text = readFileSync(file, "utf8");
+      } catch {
+        // unreadable: say nothing
+      }
+      texts.set(path, text === undefined || text.includes("\u0000") ? undefined : text);
+    }
+    return texts.get(path);
+  };
+  for (const l of refs.lines) {
+    const text = read(l.path);
+    if (text === undefined) continue;
+    out.checked++;
+    const lines = text.replace(/\n$/, "").split("\n").length;
+    if (l.line > lines) out.pastEnd.push({ path: l.path, line: l.line, lines });
+  }
+  for (const s of refs.symbols) {
+    const text = read(s.path);
+    if (text === undefined) continue;
+    out.checked++;
+    const word = new RegExp(`(?<![\\w$])${s.symbol.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`);
+    if (word.test(text)) continue;
+    const rel = s.path.replace(/^\.\//, "");
+    const now = repo.findWord(s.symbol).filter((p) => p !== rel && !p.endsWith(`/${rel}`));
+    if (now.length) out.moved.push({ symbol: s.symbol, path: s.path, now });
+    else out.gone.push({ symbol: s.symbol, path: s.path });
+  }
+  return out;
+}
+
+/** Words that speak of a ticket as work still to come. */
+const OPEN_WORK =
+  /\b(?:blocked (?:on|by)|waiting (?:on|for)|awaiting|pending|depends on|in progress|in review|still open|is open|remains open|not (?:yet )?(?:done|fixed|shipped|merged|released|closed|resolved)|to be (?:done|fixed|handled)|will be (?:done|fixed|handled))\b/i;
+
+/** Lines that speak of open work and name a ticket the tracker reports as closed. */
+export function closedTicketClaims(body: string, states: Map<string, TicketState>): Array<{ ticket: string; phrase: string; state: string }> {
+  const out: Array<{ ticket: string; phrase: string; state: string }> = [];
+  const seen = new Set<string>();
+  for (const line of body.split("\n")) {
+    const phrase = line.match(OPEN_WORK)?.[0];
+    if (!phrase) continue;
+    for (const m of line.matchAll(/\b[A-Z][A-Z0-9]{1,7}-\d{1,6}\b/g)) {
+      const s = states.get(m[0]);
+      if (!s?.closed || seen.has(m[0])) continue;
+      seen.add(m[0]);
+      out.push({ ticket: m[0], phrase, state: s.state });
+    }
+  }
+  return out;
+}
+
+const OPTION = /^--[a-z0-9][\w-]*/i;
+
+/** The long options a help text lists. `--[no-]color` lists both forms. */
+export function listedOptions(help: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of help.matchAll(/(?<![\w-])--(\[no-\])?([a-z0-9][\w-]*)/gi)) {
+    out.add(`--${m[2]}`);
+    if (m[1]) out.add(`--no-${m[2]}`);
+  }
+  return out;
+}
+
+/**
+ * Long options a note quotes for one of `tools`: inside a quoted command that runs the tool, or as a
+ * quoted option on a line that names the tool. Short options are left out: one letter proves nothing.
+ */
+export function quotedOptions(body: string, tools: string[]): Array<{ tool: string; option: string }> {
+  const out: Array<{ tool: string; option: string }> = [];
+  const seen = new Set<string>();
+  const add = (tool: string, raw: string) => {
+    const option = raw.match(OPTION)?.[0];
+    if (!option || seen.has(`${tool} ${option}`)) return;
+    seen.add(`${tool} ${option}`);
+    out.push({ tool, option });
+  };
+  let fenced = false;
+  for (const line of body.split("\n")) {
+    if (/^\s*(?:```|~~~)/.test(line)) {
+      fenced = !fenced;
+      continue;
+    }
+    if (SAYS_CHANGED.test(line)) continue;
+    const spans = fenced ? [line] : [...line.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]!);
+    for (const span of spans) {
+      const words = span.trim().split(/\s+/);
+      // Options after the tool's name, up to the next command of the same line.
+      for (const tool of tools) {
+        const at = words.findIndex((w) => w === tool || w.endsWith(`/${tool}`));
+        if (at < 0) continue;
+        for (const w of words.slice(at + 1)) {
+          if (/^(?:\||\|\||&&|;)$/.test(w)) break;
+          add(tool, w);
+        }
+      }
+      if (!fenced && words.length === 1 && OPTION.test(words[0]!)) {
+        // A lone option belongs to the tool its own sentence names; the rest of a long line proves nothing.
+        const sentence = line.split(/(?<=[.;!?])\s+/).find((s) => s.includes(`\`${span}\``)) ?? line;
+        for (const tool of tools) if (new RegExp(`(?<![\\w-])${tool.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(sentence)) add(tool, words[0]!);
+      }
+    }
+  }
+  return out;
+}
+
 type Vec = Map<string, number>;
 
 function tfidf(docs: string[][]): Vec[] {
@@ -191,7 +398,7 @@ export function runChecks(input: CheckInput): Finding[] {
   const { cfg, project, notes, repo, now, prStates } = input;
   const findings: Finding[] = [];
   const add = (n: Note | string, check: string, severity: Severity, detail: string, extra: Partial<Finding> = {}) =>
-    findings.push({ project, file: typeof n === "string" ? n : n.file, check, severity, detail, ...extra });
+    findings.push({ project, file: typeof n === "string" ? n : n.file, check, severity: ON_TRIAL.has(check) ? "info" : severity, detail, ...extra });
 
   const resolve = buildResolver(notes);
   const real = notes.filter((n) => n.kind === "note");
@@ -302,6 +509,30 @@ export function runChecks(input: CheckInput): Finding[] {
       const saysOpen = /\b(?:(?:PR|pull request|#\d+|stack|branch)\b[^.\n]{0,40}\b(?:is|are|still|remains?|left)\s+(?:open|in draft|a draft|in review|unmerged)|(?:open|draft) PRs?\b|awaiting review|in review|needs review|not (?:yet )?merged|unmerged)\b/i.test(n.body);
       if (saysOpen && known.length && !open.length) add(n, "stale.pr-state", "warn", "text speaks of open or in-review work, but every referenced PR is merged or closed");
     }
+    const code = checkCodeRefs(extractCodeRefs(n.body), repo);
+    if (code.moved.length) {
+      const list = code.moved.slice(0, 3).map((m) => `\`${m.symbol}\` is no longer in ${m.path} and now occurs in ${m.now.slice(0, 3).join(", ")}${m.now.length > 3 ? ` and ${m.now.length - 3} more` : ""}`);
+      add(n, "stale.symbol-moved", "warn", `${list.join("; ")}${code.moved.length > 3 ? `; and ${code.moved.length - 3} more` : ""}`, { data: { moved: code.moved.map((m) => ({ ...m, now: m.now.slice(0, 10) })) } });
+    }
+    if (code.gone.length || code.pastEnd.length) {
+      const list = [...code.gone.map((g) => `\`${g.symbol}\` is no longer in ${g.path}, nor anywhere else in the code`), ...code.pastEnd.map((p) => `cites line ${p.line} of ${p.path}, which now has ${p.lines} lines`)];
+      add(n, "stale.symbol-gone", "warn", `${list.slice(0, 3).join("; ")}${list.length > 3 ? `; and ${list.length - 3} more` : ""}`, { data: { gone: code.gone, pastEnd: code.pastEnd } });
+    }
+
+    if (input.ticketStates?.size && n.refs.tickets.length) {
+      const claims = closedTicketClaims(n.body, input.ticketStates);
+      if (claims.length) add(n, "stale.ticket-state", "warn", claims.slice(0, 3).map((c) => `says "${c.phrase}" of ${c.ticket}, which the tracker reports as "${c.state}"`).join("; "), { data: { claims } });
+    }
+
+    if (input.toolOptions?.size) {
+      const unlisted = quotedOptions(n.body, [...input.toolOptions.keys()]).filter((q) => {
+        const listed = input.toolOptions!.get(q.tool)!;
+        // `--no-x` is the usual negation of a listed `--x`; `--help` and `--version` are everywhere.
+        return !listed.has(q.option) && !listed.has(q.option.replace(/^--no-/, "--")) && !/^--(?:help|version)$/.test(q.option);
+      });
+      if (unlisted.length) add(n, "stale.tool-option", "warn", `quotes ${unlisted.slice(0, 4).map((u) => `\`${u.option}\` for ${u.tool}`).join(", ")}, which the tool's help does not list`, { data: { unlisted } });
+    }
+
     if (CORRECTION.test(n.body)) add(n, "contradiction.self-correction", "info", `records a changed belief ("${n.body.match(CORRECTION)![0]}"): check that no other note still holds the old one`);
   }
 

@@ -8,7 +8,7 @@ Knowledge on a working machine sits in six places. `librarian sources` lists the
 | --- | --- | --- |
 | Injected | Instruction files, rule files, the memory index (`MEMORY.md`) | Loaded into every session. It has a size limit: only the first 200 lines or 25 KB of the index are read. |
 | Pages | Sub-indexes, saved plans, local docs | Read on demand through links. |
-| Notes | One file per fact in a project's `memory/` folder | What recall searches. |
+| Notes | One file per fact in a project's `memory/` folder; and what another harness on the machine keeps as memory | What recall searches. Another harness's store is read, never written: see [Other stores](#other-stores). |
 | Event log | Session transcripts, the prompt history | The only record of where a note came from. Transcripts are deleted after a retention period. |
 | Procedures | Skills, hooks, scripts | What the agent knows how to do. |
 | Scratch | Working folders, listed when the config names them (`localDirs`) | Notes cite files here as evidence. |
@@ -56,6 +56,17 @@ A finding is a suspicion with its evidence. Checks never change a file. Severity
 | `stale.pr-state` | The note speaks of open work, and its pull requests are closed. | Update the wording or the note. |
 | `stale.age` | Untouched past the review age for its type (project 45 days, reference 180, feedback 365). | Read it again. |
 | `stale.volatile-language` | An old note still says "in progress", "pending", "next step". | The state it describes has probably passed. |
+
+Four more staleness checks are on trial (see [Checks on trial](#checks-on-trial)):
+
+| Finding | It means | What to do |
+| --- | --- | --- |
+| `stale.symbol-moved` | The note places a name in a file ("`retryLimit` in `src/queue.ts`"), the file no longer has it, and the name occurs elsewhere in the code. | Correct the file the note names. |
+| `stale.symbol-gone` | The name is in no file of the repo any more, or the note cites a line past the end of the file. | The code changed under the note. Check what the note claims about it. |
+| `stale.ticket-state` | A line speaks of open work ("blocked on", "waiting for") and names a ticket that the tracker reports as closed. | Update the wording or the note. |
+| `stale.tool-option` | The note quotes an option for a tool, and the tool's own help does not list it. | The option was renamed or removed. Fix the command. |
+
+The symbol checks read the repo and need no setup. A line that itself says the thing was renamed, moved or removed is skipped. The ticket and option checks do nothing until the machine config names a command for them ([Configuration](configuration.md#checks-that-ask-a-command)). Ticket states are looked up only by `scan --tickets` and then remembered, as with pull requests.
 
 The two pull-request findings rest on states that `scan --gh` looks up and remembers. A scan without `--gh` reuses them and asks nothing, so the reading list does not change with the way the scan was started. A pull request that no lookup has asked about counts as possibly open. `status` says how old the states are.
 
@@ -112,6 +123,14 @@ The share says whether the check was right that the note needed attention. It do
 
 A ruling that was replaced before `apply` ran counts once, as its last form.
 
+### Checks on trial
+
+A new check has no weight. Its findings are reported with severity `info`: they show in `note`, in the counts of `status` and in `audit.md`, and they neither add to a note's score nor appear as cautions in `recall`. A check nobody has tested on real notes should not move the reading list, and should not make an agent distrust a good note.
+
+`librarian queue --check <finding>` lists every note a check names, whatever its score. That is how a check on trial is sampled: read twenty of its findings, tighten the check where it was wrong, and give it a weight in the code when most were right. A check whose sample is mostly false alarms is removed. The steps are in `methods/M11`.
+
+On trial now: `stale.symbol-moved`, `stale.symbol-gone`, `stale.ticket-state`, `stale.tool-option`.
+
 ## Verdicts
 
 A verdict is what a reader decides after reading a note. Log it with `librarian decide`. Every verdict needs a reason.
@@ -151,6 +170,16 @@ Kinds: `stale`, `contradiction`, `unverified`. A flag warns the next reader, whe
 Everything else only reads your files and writes to the data folder. That includes the write-time hook: it runs the draft check when a session writes a note, tells the agent what it found, and changes nothing.
 
 `apply` skips a note that was edited after its verdict was logged, because the verdict was about an older text.
+
+## Other stores
+
+Another harness on the same machine may keep its own memory. `scan` reads the stores whose format it knows, and `sources` lists each one with whether it was read. A store in a format the kit does not know is listed as not read, and nothing fails.
+
+`recall` searches those notes after this harness's own and marks each hit with its store, for example `[codex]`. Such a hit has no grade and no findings: the kit cannot tell which repo it speaks of, so no check runs on it. It carries one caution saying so, and a second when it is older than the default review age. `audit.md` counts them per store.
+
+The kit never writes to another harness's store. It opens the file in a mode that cannot write, and no command changes one.
+
+Known formats: the Codex memory file, `~/.codex/memories_<n>.sqlite`.
 
 ## Proposals
 

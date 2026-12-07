@@ -13,6 +13,10 @@
 | `stale.pr-state` | pull-request states | the note says "open" about closed work |
 | `stale.age` | the note's last edit, by type | past its review age (project 45 days, reference 180, feedback 365) |
 | `stale.volatile-language` | the note's own words and age | an old note still says "in progress", "pending", "next step" |
+| `stale.symbol-moved` (on trial) | the file the note names, then the tracked code | the name the note places in a file is in another file now |
+| `stale.symbol-gone` (on trial) | the same; and the file's length for a cited line | the name is nowhere in the code, or the line is past the end of the file |
+| `stale.ticket-state` (on trial) | a command the machine names, run on request | the note speaks of open work on a ticket that is closed |
+| `stale.tool-option` (on trial) | the tool's own help text | the note quotes an option the tool no longer lists |
 
 Rules that made them usable:
 1. A finding is a suspicion with its evidence, never a verdict. No check changes a file.
@@ -20,13 +24,17 @@ Rules that made them usable:
 3. Accept a path that matches the tail of any tracked file: notes written inside a module give paths from that module.
 4. Skip a path when every line citing it says it is gone. The note is recording the deletion.
 5. Look up pull-request states in batches, cache merged and closed states for good, and make the lookup opt-in.
+6. Read a claim about code only where the note makes one: a quoted name beside a quoted file, or a quoted `path:line`. Two code spans on one line are not a claim; most such lines are lists.
+7. Build in no tracker and no tool. The machine config names the command that answers; the kit runs it without a shell, on request for anything that may call the network, and never from the scheduled scan, which reuses what an earlier scan was told.
+8. Tie an option to a tool by the command that runs it, or by the sentence that names it. An option alone on a long line belongs to nobody.
+9. Skip a line that itself says the thing was renamed, moved or removed, as with paths.
 
-**Commands.** `librarian scan --gh` · `librarian status` · `librarian queue`
+**Commands.** `librarian scan --gh` · `librarian scan --tickets` · `librarian status` · `librarian queue` · `librarian queue --check <finding>`
 
 **Source.** [AM] memory "can also drift and become irrelevant as the environment changes", and the pass that maintains it checks claims against the sources. [OYI] what is deterministic belongs in code, not in the model.
 
-**First use.** Landed work was the most common finding, then age. Code that had left the repo was the rarest, once that check had been tightened.
+**First use.** Landed work was the most common finding, then age. Code that had left the repo was the rarest, once that check had been tightened. The symbol check, run on real notes in its strict form, had nothing to report: few notes place a name in a file in a form it reads, and those that did were still true. That shows it is quiet, not that it is right; the ticket and option checks have run on synthetic notes only. All four stay on trial until their findings have been sampled ([M11](M11-validate-a-check-before-trusting-it.md)).
 
 **Pitfalls.** Every check was too broad in its first version. See [M11](M11-validate-a-check-before-trusting-it.md) for what was wrong with each.
 
-**Code.** `src/checks.ts`, `src/memory.ts` (`extractRefs`)
+**Code.** `src/checks.ts` (`extractCodeRefs`, `checkCodeRefs`, `closedTicketClaims`, `quotedOptions`), `src/memory.ts` (`extractRefs`), `src/scan.ts` (the lookups and what they remember)

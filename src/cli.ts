@@ -12,13 +12,14 @@ const HELP = `librarian: memory hygiene and a tool catalog for coding agents
 
   Look
     sources                      where knowledge sits, by layer
-    scan [--gh] [--no-transcripts] [--project P]
-                                 rebuild the index (--gh also looks up pull-request states)
+    scan [--gh] [--tickets] [--no-transcripts] [--project P]
+                                 rebuild the index (--gh also looks up pull-request states, --tickets ticket states)
     schedule [--print] [--at HH:MM] [--format launchd|cron]
                                  print the entry that runs an offline scan every day; you install it
     audit                        scan summary, and write the dated report folder
     status [--checks]            numbers only, no report; --checks: how often a reader agreed with each check
-    queue [--top N] [--action A] the librarian's reading list, most suspect first
+    queue [--top N] [--action A] [--check C]
+                                 the librarian's reading list, most suspect first; --check: every note one check names
     note <file-or-name>          one note: provenance, findings, flags, decisions
     unsaved [--days N]           standing rules and corrections the user gave that no note followed
 
@@ -153,6 +154,8 @@ function printStatus(cfg: Config) {
   console.log(`Last scan ${s.lastScan?.slice(0, 16).replace("T", " ")} UTC · ${w?.transcripts ?? 0} transcripts from ${w?.sessions ?? 0} sessions (${w?.from?.slice(0, 10)} to ${w?.to?.slice(0, 10)})${w?.deleted ? ` · ${w.deleted} deleted, digests kept` : ""}`);
   if (s.scan.warning) console.log(`!!  ${s.scan.warning}`);
   console.log(`Pull-request states: ${prStatesLine(s)}`);
+  if (s.ticketStatesAsOf) console.log(`Ticket states: last looked up ${s.ticketStatesAsOf.slice(0, 10)}; a scan without --tickets reuses them`);
+  for (const x of s.stores) console.log(`Other store ${x.store}: ${x.read ? `${x.notes} notes read${x.pastReview ? `, ${x.pastReview} past the review age` : ""}` : `not read (${x.why ?? "format not recognised"})`}`);
   for (const p of s.projects) {
     console.log(`\n${p.project}`);
     console.log(`  ${p.notes} notes, ${p.indexes} index files, ${fmtBytes(p.bytes)} · ${Object.entries(p.byType).map(([k, v]) => `${v} ${k}`).join(", ")}`);
@@ -192,7 +195,7 @@ async function main() {
 
     case "scan": {
       const scheduled = Boolean(args.scheduled);
-      const res = await api.scan(cfg, { projects: str(args.project) ? [str(args.project)!] : undefined, transcripts: args.transcripts !== false, gh: Boolean(args.gh), scheduled, log: json || scheduled ? undefined : (m) => console.error(m) });
+      const res = await api.scan(cfg, { projects: str(args.project) ? [str(args.project)!] : undefined, transcripts: args.transcripts !== false, gh: Boolean(args.gh), tickets: Boolean(args.tickets), scheduled, log: json || scheduled ? undefined : (m) => console.error(m) });
       if (json) return print(res);
       // Nobody watches a scheduled scan: one dated line, for the log file its output goes to.
       if (scheduled) {
@@ -202,6 +205,7 @@ async function main() {
       console.log(`Transcripts: ${res.transcripts.files} on disk, ${res.transcripts.digested} read now, ${res.transcripts.kept} unchanged, ${res.transcripts.gone} gone since last scan.`);
       console.log(`Prompts on record: ${res.prompts}. Tools catalogued: ${res.tools}.`);
       for (const p of res.projects) console.log(`  ${pad(p.project, 62)} ${pad(p.notes + " notes", 11)} ${p.findings} findings${p.repo ? "" : "  (repo not found: path checks skipped)"}`);
+      for (const s of res.stores ?? []) console.log(`  ${pad(`other store: ${s.store}`, 62)} ${s.read ? `${s.notes} notes read, nothing written` : `not read: ${s.why ?? "format not recognised"}`}`);
       return;
     }
 
@@ -249,11 +253,13 @@ async function main() {
     }
 
     case "queue": {
-      const items = api.queue(cfg, { project: projectArg(cfg, args), top: num(args.top) ?? 20, action: str(args.action), minScore: num(args.min) ?? 1 });
+      const check = str(args.check);
+      const items = api.queue(cfg, { project: projectArg(cfg, args), top: num(args.top) ?? 20, action: str(args.action), check, minScore: num(args.min) ?? (check ? 0 : 1) });
       if (json) return print(items.map(({ provenance, ...i }) => ({ ...i, grade: provenance.grade, origin: provenance.origin })));
+      if (!items.length && check) return print(`No note has a \`${check}\` finding.`);
       for (const i of items) {
         console.log(`${pad(i.score, 4)} ${pad(i.action, 20)} ${i.file}  (${i.type ?? "untyped"}, ${i.ageDays}d, grade ${i.provenance.grade})`);
-        for (const f of i.findings.filter((f) => f.severity !== "info")) console.log(`       - ${f.check}: ${f.detail}`);
+        for (const f of i.findings.filter((f) => f.severity !== "info" || (check && f.check.startsWith(check)))) console.log(`       - ${f.check}: ${f.detail}`);
       }
       return;
     }
@@ -356,7 +362,7 @@ async function main() {
       const hits = api.recall(cfg, q, { project: str(args.project) ? projectArg(cfg, args) : undefined, k: num(args.k) ?? 8 });
       if (json) return print(hits);
       for (const h of hits) {
-        console.log(`${h.file}  (${h.type ?? "untyped"}, ${h.ageDays}d old, grade ${h.grade})`);
+        console.log(h.source ? `[${h.source}] ${h.file}  (${h.ageDays}d old, held by another harness)` : `${h.file}  (${h.type ?? "untyped"}, ${h.ageDays}d old, grade ${h.grade})`);
         console.log(`    ${h.description ?? h.snippet}`);
         for (const c of h.cautions) console.log(`    ! ${c}`);
       }

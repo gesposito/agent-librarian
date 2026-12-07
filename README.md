@@ -18,9 +18,11 @@ Code does the bookkeeping. A reader does the judging.
 | --- | --- |
 | reduces transcripts to durable digests | reads each nominated note in full |
 | joins provenance and grades it A to D | decides whether a note still holds |
-| runs staleness checks against git and pull requests | writes down the lessons worth keeping |
+| runs staleness checks against git and pull requests; on trial: against code symbols, ticket states and tool help | writes down the lessons worth keeping |
 | nominates pairs that may disagree | decides whether two notes really disagree |
 | ranks a reading list | gives each decision a reason |
+| lists what sessions left unsaved and stages proposed notes | proposes the notes; the owner accepts or rejects each |
+| reads another harness's memory store, read-only | |
 | backs up, archives, rewrites, restores | says when to apply |
 
 No check changes a file. Memory changes only through explicit commands, and every change is logged with a reason and can be undone.

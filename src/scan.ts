@@ -1,12 +1,13 @@
 import { appendFileSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { aggregateUsage, buildCatalog } from "./catalog.ts";
-import { buildRepoIndex, runChecks, type Finding, type PrState } from "./checks.ts";
+import { buildRepoIndex, listedOptions, runChecks, type Finding, type PrState, type TicketState } from "./checks.ts";
 import { ensureDataDir, listProjects, memoryDir, projectRepo, projectsDir, type Config } from "./config.ts";
 import { archivedNotes, effectiveWeights, readLedger, scoreNote } from "./librarian.ts";
 import { buildResolver, lastTouched, loadNotes, type Note } from "./memory.ts";
 import { buildProvenance, type PromptRow, type WriteRec } from "./provenance.ts";
 import { allDigests, openStore, setMeta, type Store } from "./store.ts";
+import { otherStores } from "./stores.ts";
 import { classifyPrompt, digestTranscript, type Digest } from "./transcripts.ts";
 import { isDir, listDir } from "./util.ts";
 
@@ -16,7 +17,9 @@ export type ScanOptions = {
   transcripts?: boolean;
   /** Look up the state of referenced pull requests with the `gh` CLI. Off by default: it calls the network. */
   gh?: boolean;
-  /** Started by the machine's scheduler, not by a person: stays offline, and steps aside if another scan is running. */
+  /** Look up the state of referenced tickets with the command the machine config names. Off by default: it may call the network. */
+  tickets?: boolean;
+  /** Started by the machine's scheduler, not by a person: stays offline, runs no configured command, and steps aside if another scan is running. */
   scheduled?: boolean;
   now?: Date;
   log?: (msg: string) => void;
@@ -28,6 +31,8 @@ export type ScanResult = {
   transcripts: { files: number; digested: number; added: number; kept: number; gone: number };
   prompts: number;
   tools: number;
+  /** Other harnesses' memory stores found, and how many notes were read from each. */
+  stores?: Array<{ store: string; read: boolean; notes: number; why?: string }>;
   /** Set when a scheduled scan did nothing because another scan held the lock. */
   skipped?: string;
 };
@@ -38,6 +43,8 @@ export type ScanLogEntry = {
   scheduled: boolean;
   /** Pull-request states were looked up over the network. */
   lookup?: boolean;
+  /** Ticket states were looked up with the configured command. */
+  tickets?: boolean;
   ms?: number;
   transcripts?: ScanResult["transcripts"];
   notes?: number;
@@ -276,11 +283,112 @@ function prStatesFor(db: Store, repo: string, numbers: number[], lookup: boolean
   return out;
 }
 
+const argv = (command: string): string[] => command.trim().split(/\s+/).filter(Boolean);
+
+/**
+ * The state of each referenced ticket. With `lookup`, ids never asked about and ids last seen open are
+ * asked for through the configured command, one call each, and remembered; a closed state is final.
+ * Without it nothing is run and the remembered states are used.
+ */
+function ticketStatesFor(db: Store, cfg: Config, ids: string[], lookup: boolean, log: (m: string) => void): Map<string, TicketState> {
+  const cached = new Map((db.query("SELECT id, state, closed FROM ticket_states").all() as Array<{ id: string; state: string; closed: number }>).map((r) => [r.id, { state: r.state, closed: Boolean(r.closed) }]));
+  if (lookup) {
+    const closed = new RegExp(cfg.ticketClosed, "i");
+    const template = argv(cfg.ticketCommand);
+    const need = ids.filter((id) => !cached.get(id)?.closed);
+    const save = db.prepare("INSERT INTO ticket_states(id, state, closed, fetched) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state, closed=excluded.closed, fetched=excluded.fetched");
+    // A bound on one scan; the rest are asked for by the next lookup.
+    const MAX = 200;
+    if (need.length > MAX) log(`  tickets: ${need.length} to look up, taking the first ${MAX}`);
+    let failures = 0;
+    for (const id of need.slice(0, MAX)) {
+      const cmd = template.some((a) => a.includes("{id}")) ? template.map((a) => a.replaceAll("{id}", id)) : [...template, id];
+      let state = "";
+      try {
+        const res = Bun.spawnSync(cmd, { stdout: "pipe", stderr: "ignore", timeout: 15_000 });
+        if (res.exitCode === 0) state = (res.stdout.toString().split("\n").map((l) => l.trim()).find(Boolean) ?? "").slice(0, 60);
+      } catch {
+        // the command is not there: counted as no answer
+      }
+      if (!state) {
+        // Three in a row with no answer: the command or the network is down, and asking on would only take time.
+        if (++failures >= 3) {
+          log(`  tickets: no answer from \`${template[0]}\` three times in a row; stopping the lookup`);
+          break;
+        }
+        continue;
+      }
+      failures = 0;
+      const s = { state, closed: closed.test(state) };
+      save.run(id, s.state, s.closed ? 1 : 0, new Date().toISOString());
+      cached.set(id, s);
+    }
+  }
+  const out = new Map<string, TicketState>();
+  for (const id of ids) if (cached.has(id)) out.set(id, cached.get(id)!);
+  return out;
+}
+
+/**
+ * The options each configured tool's help lists. With `run`, the help commands are executed and their
+ * text remembered; without it (a scheduled scan) the remembered text is used. A tool whose help
+ * yields no option is left out, so nothing is said about it.
+ */
+function toolOptionsFor(db: Store, cfg: Config, run: boolean, log: (m: string) => void): Map<string, Set<string>> {
+  const tools = Object.entries(cfg.toolHelp ?? {});
+  const out = new Map<string, Set<string>>();
+  if (!tools.length) return out;
+  const save = db.prepare("INSERT INTO tool_help(tool, command, text, fetched) VALUES (?,?,?,?) ON CONFLICT(tool, command) DO UPDATE SET text=excluded.text, fetched=excluded.fetched");
+  const stored = db.prepare("SELECT text FROM tool_help WHERE tool = ? AND command = ?");
+  for (const [tool, commands] of tools) {
+    const options = new Set<string>();
+    for (const command of [commands].flat()) {
+      if (run) {
+        try {
+          const res = Bun.spawnSync(argv(command), { stdout: "pipe", stderr: "pipe", timeout: 10_000 });
+          const text = res.stdout.toString() + "\n" + res.stderr.toString();
+          // Keep the last good text if the tool is missing today.
+          if (listedOptions(text).size) save.run(tool, command, text.slice(0, 200_000), new Date().toISOString());
+          else log(`  tool help: \`${command}\` listed no option; using what was remembered, if anything`);
+        } catch {
+          log(`  tool help: \`${command}\` could not be run; using what was remembered, if anything`);
+        }
+      }
+      const row = stored.get(tool, command) as { text: string } | null;
+      if (row) for (const o of listedOptions(row.text)) options.add(o);
+    }
+    if (options.size) out.set(tool, options);
+  }
+  return out;
+}
+
+/** Copy what other harnesses hold into the index, for recall and the audit. Their files are only read. */
+function refreshStores(db: Store): NonNullable<ScanResult["stores"]> {
+  const stores = otherStores();
+  db.transaction(() => {
+    db.run("DELETE FROM store_notes");
+    db.run("DELETE FROM store_notes_fts");
+    const ins = db.prepare("INSERT OR REPLACE INTO store_notes(store, id, name, description, body, touched) VALUES (?,?,?,?,?,?)");
+    const fts = db.prepare("INSERT INTO store_notes_fts(store, id, name, description, body) VALUES (?,?,?,?,?)");
+    for (const s of stores) {
+      for (const n of s.notes) {
+        ins.run(n.store, n.id, n.name, n.description, n.body, n.touched);
+        fts.run(n.store, n.id, n.name.replace(/[-_]/g, " "), n.description, n.body);
+      }
+    }
+  })();
+  const summary = stores.map((s) => ({ store: s.store, label: s.label, path: s.path, read: s.read, notes: s.notes.length, why: s.why }));
+  setMeta(db, "stores", summary);
+  return summary.map(({ store, read, notes, why }) => ({ store, read, notes, why }));
+}
+
 export async function scan(cfg: Config, opts: ScanOptions = {}): Promise<ScanResult> {
   const now = opts.now ?? new Date();
   const scheduled = Boolean(opts.scheduled);
   // The schedule exists to keep evidence, and must work with no network and nobody watching.
   if (scheduled && opts.gh) throw new Error("A scheduled scan stays offline: leave out the pull-request lookup.");
+  if (scheduled && opts.tickets) throw new Error("A scheduled scan stays offline: leave out the ticket lookup.");
+  if (opts.tickets && !cfg.ticketCommand?.trim()) throw new Error("No ticket lookup is configured: set ticketCommand in the machine config.");
   const record = (e: Omit<ScanLogEntry, "ts" | "scheduled">) => appendFileSync(scanLogPath(cfg), JSON.stringify({ ts: now.toISOString(), scheduled, ...e }) + "\n");
   let release: () => void;
   try {
@@ -293,7 +401,7 @@ export async function scan(cfg: Config, opts: ScanOptions = {}): Promise<ScanRes
   const started = performance.now();
   try {
     const result = await scanLocked(cfg, opts, now);
-    record({ lookup: Boolean(opts.gh), ms: Math.round(performance.now() - started), transcripts: result.transcripts, notes: result.projects.reduce((n, p) => n + p.notes, 0), findings: result.projects.reduce((n, p) => n + p.findings, 0) });
+    record({ lookup: Boolean(opts.gh), tickets: opts.tickets ? true : undefined, ms: Math.round(performance.now() - started), transcripts: result.transcripts, notes: result.projects.reduce((n, p) => n + p.notes, 0), findings: result.projects.reduce((n, p) => n + p.findings, 0) });
     return result;
   } finally {
     release();
@@ -336,13 +444,17 @@ async function scanLocked(cfg: Config, opts: ScanOptions, now: Date): Promise<Sc
   // Fixed weights, replaced for a check by what readers' verdicts have shown once there are enough of them.
   const weights = effectiveWeights(cfg);
   const result: ScanResult = { projects: [], transcripts, prompts, tools: 0 };
-  for (const project of projects) {
-    const dir = memoryDir(cfg, project);
+  // A scheduled scan runs no configured command: it uses the help text an earlier scan remembered.
+  const toolOptions = toolOptionsFor(db, cfg, !opts.scheduled, log);
+  const loaded = projects.map((project) => ({ project, dir: memoryDir(cfg, project) })).map((p) => ({ ...p, notes: isDir(p.dir) ? loadNotes(p.project, p.dir) : [] }));
+  const ticketIds = [...new Set(loaded.flatMap((p) => p.notes.flatMap((n) => n.refs.tickets)))];
+  if (opts.tickets) log(`Looking up ${ticketIds.length} ticket(s)…`);
+  const ticketStates = ticketIds.length ? ticketStatesFor(db, cfg, ticketIds, Boolean(opts.tickets), log) : new Map<string, TicketState>();
+  if (opts.tickets) setMeta(db, "ticketsLookedUp", now.toISOString());
+  for (const { project, notes } of loaded) {
     db.run("DELETE FROM notes WHERE project = ?", [project]);
     db.run("DELETE FROM notes_fts WHERE project = ?", [project]);
     db.run("DELETE FROM findings WHERE project = ?", [project]);
-    if (!isDir(dir)) continue;
-    const notes = loadNotes(project, dir);
     if (!notes.length) continue;
     const repo = projectRepo(cfg, project);
 
@@ -354,7 +466,7 @@ async function scanLocked(cfg: Config, opts: ScanOptions, now: Date): Promise<Sc
       if (states.size) prStates = states;
     }
 
-    const findings = runChecks({ cfg, project, notes, repo: repo ? buildRepoIndex(repo) : undefined, now, prStates, archived: archivedNotes(cfg, project) });
+    const findings = runChecks({ cfg, project, notes, repo: repo ? buildRepoIndex(repo) : undefined, now, prStates, archived: archivedNotes(cfg, project), ticketStates, toolOptions });
     const byFile = new Map<string, Finding[]>();
     for (const f of findings) byFile.set(f.file, [...(byFile.get(f.file) ?? []), f]);
 
@@ -416,6 +528,7 @@ async function scanLocked(cfg: Config, opts: ScanOptions, now: Date): Promise<Sc
     }
   })();
   result.tools = catalog.length;
+  result.stores = refreshStores(db);
 
   const stamps = digests.flatMap((d) => [d.firstTs, d.lastTs]).filter((t): t is string => Boolean(t)).sort();
   setMeta(db, "lastScan", now.toISOString());

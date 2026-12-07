@@ -2,6 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { knownRepos } from "./catalog.ts";
 import { listProjects, memoryDir, projectsDir, type Config } from "./config.ts";
+import { otherStores } from "./stores.ts";
 import { HOME, isDir, listDir, tildify } from "./util.ts";
 
 /**
@@ -72,7 +73,10 @@ export function inventory(cfg: Config): Source[] {
   }
   add("event-log", "prompt history (every prompt, all projects)", join(cfg.claudeHome, "history.jsonl"), one(join(cfg.claudeHome, "history.jsonl")), "outlives transcripts: the long record of what was asked and when");
   add("event-log", "Codex prompt history", join(HOME, ".codex/history.jsonl"), one(join(HOME, ".codex/history.jsonl")));
-  add("notes", "Codex memories (SQLite)", join(HOME, ".codex/memories_1.sqlite"), one(join(HOME, ".codex/memories_1.sqlite")), "not read by this tool yet");
+  // Another harness's memory: read where the format is known, and said to be unread where it is not.
+  for (const s of otherStores()) {
+    add("notes", s.label, s.path, one(s.path), s.read ? `read by \`scan\`, read-only: ${s.notes.length} memories, searched by \`recall\` and marked "${s.store}"` : `not read: ${s.why ?? "format not recognised"}`);
+  }
   add("pages", "saved plans", join(cfg.claudeHome, "plans"), measure(join(cfg.claudeHome, "plans"), () => true, 3));
 
   add("injected", "global instructions (Claude)", join(cfg.claudeHome, "CLAUDE.md"), one(join(cfg.claudeHome, "CLAUDE.md")));

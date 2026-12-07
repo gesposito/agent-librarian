@@ -160,6 +160,10 @@ export type Status = {
   prStatesChecked: boolean;
   /** When pull-request states were last looked up. A scan without the lookup reuses them. */
   prStatesAsOf?: string;
+  /** When ticket states were last looked up; absent when they never were. */
+  ticketStatesAsOf?: string;
+  /** Other harnesses' memory stores found by the last scan. `pastReview` counts notes older than the default review age. */
+  stores: Array<{ store: string; label: string; path: string; read: boolean; why?: string; notes: number; pastReview: number; newest?: string }>;
   scan: ScanHealth;
   projects: Array<{
     project: string;
@@ -190,6 +194,12 @@ export function status(cfg: Config, now = new Date()): Status {
       window: getMeta(db, "window"),
       prStatesChecked: getMeta<boolean>(db, "gh") ?? false,
       prStatesAsOf: (db.query("SELECT MAX(fetched) at FROM pr_states").get() as { at: string | null } | null)?.at ?? undefined,
+      ticketStatesAsOf: getMeta<string>(db, "ticketsLookedUp"),
+      stores: (getMeta<Array<{ store: string; label: string; path: string; read: boolean; why?: string; notes: number }>>(db, "stores") ?? []).map((s) => {
+        const rows = s.read ? storeNotes(db, s.store) : [];
+        const limit = new Date(+now - cfg.staleDays.default * 86_400_000).toISOString();
+        return { ...s, pastReview: rows.filter((r) => r.touched < limit).length, newest: rows.map((r) => r.touched).sort().pop() };
+      }),
       scan: scanHealth(cfg, now),
       projects: [],
       pendingDecisions: pendingDecisions(cfg).length,
@@ -223,17 +233,28 @@ export function status(cfg: Config, now = new Date()): Status {
   }
 }
 
+/** An index built before other stores were read has no table for them: that is "none", not an error. */
+function storeNotes(db: Store, store: string): Array<{ touched: string }> {
+  try {
+    return db.query("SELECT touched FROM store_notes WHERE store = ?").all(store) as Array<{ touched: string }>;
+  } catch {
+    return [];
+  }
+}
+
 export type QueueItem = NoteRow & { findings: FindingRow[] };
 
 /** The librarian's reading list, most suspect first. */
-export function queue(cfg: Config, opts: { project?: string; top?: number; action?: string; minScore?: number; now?: Date } = {}): QueueItem[] {
+export function queue(cfg: Config, opts: { project?: string; top?: number; action?: string; check?: string; minScore?: number; now?: Date } = {}): QueueItem[] {
   const db = open(cfg);
   try {
     const now = opts.now ?? new Date();
     const where = ["kind = 'note'", "score >= ?"];
-    const args: any[] = [opts.minScore ?? 1];
+    // Asking for one check is how a check on trial is sampled: its findings do not score, so no minimum applies.
+    const args: any[] = [opts.minScore ?? (opts.check ? 0 : 1)];
     if (opts.project) (where.push("project = ?"), args.push(opts.project));
     if (opts.action) (where.push("action = ?"), args.push(opts.action));
+    if (opts.check) (where.push("EXISTS (SELECT 1 FROM findings f WHERE f.project = notes.project AND f.file = notes.file AND f.check_id LIKE ?)"), args.push(`${opts.check}%`));
     const rows = db.query(`SELECT * FROM notes WHERE ${where.join(" AND ")} ORDER BY score DESC, touched ASC LIMIT ?`).all(...args, opts.top ?? 25) as any[];
     const findingsOf = db.prepare("SELECT * FROM findings WHERE project = ? AND file = ?");
     return rows.map((r) => ({ ...toNote(r, now), findings: (findingsOf.all(r.project, r.file) as any[]).map(toFinding) }));
@@ -276,6 +297,8 @@ export type RecallHit = {
   grade: string;
   /** Reasons not to take the note at its word. Empty means nothing is known against it. */
   cautions: string[];
+  /** Set when the note is held by another harness: the store's name. Such a hit has no grade and no checks. */
+  source?: string;
 };
 
 export type PromptHit = { session: string; project: string; ts: string; text: string };
@@ -295,15 +318,41 @@ export function recall(cfg: Config, query: string, opts: { project?: string; k?:
     let rows = run(ftsQuery(query));
     if (!rows.length) rows = run(ftsAny(query));
     const findingsOf = db.prepare("SELECT check_id, severity, detail FROM findings WHERE project = ? AND file = ? AND severity != 'info'");
-    return rows.map((r) => {
+    const hits: RecallHit[] = rows.map((r) => {
       const note = toNote(r, now);
       const cautions = (findingsOf.all(r.project, r.file) as any[]).filter((f) => /^(stale|contradiction|duplicate)\./.test(f.check_id)).map((f) => `${f.check_id}: ${f.detail}`);
       for (const flag of readFlags(r.body)) cautions.unshift(`flagged ${flag.kind} on ${flag.date}: ${flag.text}`);
       return { project: r.project, file: r.file, name: r.name, description: r.description, type: r.type, snippet: String(r.snip).replace(/\s+/g, " "), ageDays: note.ageDays, grade: note.provenance.grade, cautions };
     });
+    return [...hits, ...recallStores(db, cfg, query, Math.min(3, opts.k ?? 8), now)];
   } finally {
     db.close();
   }
+}
+
+/** Hits among the notes other harnesses hold, each marked with its store. They come after this harness's own. */
+function recallStores(db: Store, cfg: Config, query: string, k: number, now: Date): RecallHit[] {
+  const run = (match: string) =>
+    db
+      .query(
+        `SELECT s.*, snippet(store_notes_fts, 4, '«', '»', ' … ', 18) snip FROM store_notes_fts JOIN store_notes s ON s.store = store_notes_fts.store AND s.id = store_notes_fts.id
+         WHERE store_notes_fts MATCH ? ORDER BY bm25(store_notes_fts, 0, 0, 6, 4, 1) LIMIT ?`,
+      )
+      .all(match, k) as any[];
+  let rows: any[];
+  try {
+    rows = run(ftsQuery(query));
+    if (!rows.length) rows = run(ftsAny(query));
+  } catch {
+    // an index built before other stores were read
+    return [];
+  }
+  return rows.map((r) => {
+    const ageDays = daysBetween(r.touched, now);
+    const cautions = [`held by ${r.store}, not by this harness: no check has run on it, and this kit cannot change it`];
+    if (ageDays > cfg.staleDays.default) cautions.push(`written ${ageDays} days ago, past the review age of ${cfg.staleDays.default}`);
+    return { project: `store:${r.store}`, file: r.name, name: r.name, description: r.description, type: null, snippet: String(r.snip).replace(/\s+/g, " "), ageDays, grade: "-", cautions, source: r.store };
+  });
 }
 
 /** Search what the user asked, across every session on record: the event log under the notes. */

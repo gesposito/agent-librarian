@@ -64,6 +64,18 @@ export type Config = {
   intents: IntentRule[];
   /** Cosine similarity at or above which two notes count as near-duplicates. */
   nearDuplicate: number;
+  /**
+   * Tool name -> the command, or commands, that print its help. Options a note quotes for the tool are
+   * checked against that text. Each command is split on spaces and run without a shell.
+   */
+  toolHelp: Record<string, string | string[]>;
+  /**
+   * A command that prints the state of one ticket on its first line of output. `{id}` is replaced by the
+   * ticket's id; without it the id is added as the last argument. Run only by `scan --tickets`. Empty: no lookup.
+   */
+  ticketCommand: string;
+  /** Case-insensitive regex over that state: a match means the ticket is closed. */
+  ticketClosed: string;
 };
 
 export const DEFAULTS: Config = {
@@ -77,6 +89,9 @@ export const DEFAULTS: Config = {
   oversizedBytes: 12_000,
   intents: [],
   nearDuplicate: 0.6,
+  toolHelp: {},
+  ticketCommand: "",
+  ticketClosed: "^(?:done|closed|resolved|completed?|cancell?ed|shipped|released|merged|duplicate|won'?t[ -]?(?:do|fix)|rejected|obsolete)\\b",
 };
 
 export function configPath(): string {
@@ -100,6 +115,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     staleDays: { ...DEFAULTS.staleDays, ...file.staleDays, ...overrides.staleDays },
     indexBudget: { ...DEFAULTS.indexBudget, ...file.indexBudget, ...overrides.indexBudget },
     projects: { ...file.projects, ...overrides.projects },
+    toolHelp: { ...file.toolHelp, ...overrides.toolHelp },
     scriptDirs: [...(file.scriptDirs ?? []), ...(overrides.scriptDirs ?? [])],
     // Machine rules run first so they can claim org-specific names before the generic ones.
     intents: [...(overrides.intents ?? []), ...(file.intents ?? []), ...DEFAULT_INTENTS],

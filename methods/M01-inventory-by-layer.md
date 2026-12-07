@@ -10,17 +10,17 @@
    - **Event log**: session transcripts and the prompt history. The only ground truth for where a note came from.
    - **Procedures**: skills, hooks, scripts.
    - **Scratch**: working folders that notes cite as evidence.
-2. For each source record the file count, bytes, date range, and any limit: what is loaded, what is deleted and when.
+2. For each source record the file count, bytes, date range, and any limit: what is loaded, what is deleted and when. For memory another harness keeps, also say whether it is read: read it where the format is known, read-only, and list it as not read where it is not.
 3. Read the list for three things: an injected layer near its load limit, an event log with a retention period shorter than the age of the notes, and scratch that notes depend on.
 
 **Commands.** `librarian sources` · `librarian doctor`
 
 **Source.** [AM] for the layers, and for the limit on the top one: it "has to stay relatively small".
 
-**First use.** Nearly all the notes sat in one project. The prompt history went back further than the transcripts. One memory index was already past the point where the audit warns. A large scratch folder turned out to be cited by notes as evidence. Another harness's memory store was found and counted, not read.
+**First use.** Nearly all the notes sat in one project. The prompt history went back further than the transcripts. One memory index was already past the point where the audit warns. A large scratch folder turned out to be cited by notes as evidence. Another harness's memory store was found and counted, not read; a reader for its format came later, and `recall` now searches it.
 
 **Pitfalls.**
 - The harness names a project folder after the working directory with `/` and `.` both turned into `-`. That is lossy; rebuild the path by walking the filesystem (`resolveProjectPath`).
 - Do not clear scratch because it is large. Notes point into it; check `stale.missing-evidence` first.
 
-**Code.** `src/sources.ts`, `src/config.ts`
+**Code.** `src/sources.ts`, `src/stores.ts`, `src/config.ts`

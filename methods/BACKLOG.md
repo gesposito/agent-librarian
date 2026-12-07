@@ -27,7 +27,7 @@ What the sources do not say, so that nobody looks for it there:
 | [M01](M01-inventory-by-layer.md) | Inventory knowledge by layer | used, in code |
 | [M02](M02-digest-transcripts-before-they-expire.md) | Digest transcripts before they expire | used, in code; the schedule is new |
 | [M03](M03-provenance-backfill-and-grade.md) | Backfill provenance and grade it | used, in code |
-| [M04](M04-deterministic-staleness-checks.md) | Staleness checks that can be re-run | used, in code |
+| [M04](M04-deterministic-staleness-checks.md) | Staleness checks that can be re-run | used, in code; four newer checks are on trial |
 | [M05](M05-contradictions-nominate-read-flag.md) | Contradictions: nominate, read, flag | used, in code |
 | [M06](M06-librarian-pass.md) | The librarian pass: queue, read, decide, apply, restore | used, in code; first pass done |
 | [M07](M07-write-time-check.md) | Check a draft before writing it | used, in code; a hook runs it, once the owner adds the hook |
@@ -40,11 +40,7 @@ What the sources do not say, so that nobody looks for it there:
 
 ## Not yet done
 
-Each is an OpenSpec change under `openspec/changes/` with its own proposal and task list.
-
-| Change | What it adds | Why it is next |
-| --- | --- | --- |
-| `extend-staleness-sources` | Checks against code symbols and ticket states; reading other harnesses' memory stores | Paths and pull requests are the only ground truth checked so far |
+No change is open. A new one starts as an OpenSpec change under `openspec/changes/`, with its own proposal and task list. What is left is evidence, below.
 
 ## Follow-ups
 
@@ -54,6 +50,7 @@ Evidence that only time can give. Each is added to the card named when it exists
 | --- | --- | --- |
 | two weeks with the write-time hook on | read twenty firings in `hook.jsonl` and say whether the advice was mostly right, and what the thresholds should be | [M07](M07-write-time-check.md) |
 | a month of scheduled scans | say in the first-use paragraph whether a run was ever missed and what the scan log showed | [M02](M02-digest-transcripts-before-they-expire.md) |
+| the first findings of each check on trial | read twenty with `librarian queue --check <finding>`; tighten the check, then give it a weight and take it off the trial list, or remove it if most are false alarms | [M11](M11-validate-a-check-before-trusting-it.md), [M04](M04-deterministic-staleness-checks.md) |
 | the first reflection pass on real sessions | read the first candidates by hand; say what share was worth a note, which kind of candidate earned its place, and whether the investigation threshold fits | [M13](M13-reflect-on-what-sessions-left-unsaved.md) |
 
 ## Adding a method

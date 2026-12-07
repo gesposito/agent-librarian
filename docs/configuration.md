@@ -33,7 +33,9 @@ JSON. Every key is optional.
   "staleDays": { "project": 30, "reference": 180, "feedback": 365 },
   "indexBudget": { "bytes": 25000, "lines": 200 },
   "oversizedBytes": 12000,
-  "nearDuplicate": 0.6
+  "nearDuplicate": 0.6,
+  "toolHelp": { "acme": ["acme --help", "acme test --help"] },
+  "ticketCommand": "acme-tracker state {id}"
 }
 ```
 
@@ -47,9 +49,24 @@ JSON. Every key is optional.
 | `indexBudget` | 25,000 bytes, 200 lines | What your harness loads of `MEMORY.md`. A warning starts at 70% of the size. |
 | `oversizedBytes` | 12,000 | Notes larger than this get `structure.oversized`. |
 | `nearDuplicate` | 0.6 | Text similarity (0 to 1) from which two notes count as near-duplicates. |
+| `toolHelp` | none | For each tool named, the command or commands that print its help. See [Checks that ask a command](#checks-that-ask-a-command). |
+| `ticketCommand` | none | A command that prints the state of one ticket. Used only by `scan --tickets`. |
+| `ticketClosed` | `done`, `closed`, `resolved`, `completed`, `cancelled`, `shipped`, `released`, `merged`, `duplicate`, `won't do`, `won't fix`, `rejected`, `obsolete` | A regular expression, tested ignoring case against the state the command printed. A match means the ticket is closed. |
 | `dataDir`, `claudeHome` | see above | Paths; `~` is expanded. |
 
 After changing the config, run `librarian scan --no-transcripts`.
+
+## Checks that ask a command
+
+Two checks compare notes with something only your machine can answer. No tracker and no tool is built in: you name a command.
+
+**Options of a tool.** `toolHelp` maps a tool's name to the command that prints its help, or to a list of commands when subcommands have their own help. A scan run by hand executes each one, keeps the text, and reads the long options (`--like-this`) out of it. A note that quotes another long option for that tool, in a command that runs it or in a sentence that names it, gets `stale.tool-option`. The scheduled scan runs no command and uses the text the last hand-run scan kept.
+
+**Ticket states.** `ticketCommand` is run once per ticket, with `{id}` replaced by the ticket's id (without `{id}` the id is added as the last argument). The first line it prints is the state; a failing command means "no answer" and nothing is recorded. Nothing runs unless you ask: `librarian scan --tickets`. A closed state is remembered and not asked for again; later scans reuse the states without running anything. One lookup asks about 200 tickets at most, and stops after three calls in a row with no answer.
+
+Both kinds of command are split on spaces and run without a shell: no quoting, no pipes, no variables. If you need those, put them in a script and name the script. A command can read whatever your account can, so name only commands you would run yourself.
+
+A ticket id is what notes write as `ABC-123`.
 
 ## Intent rules
 

@@ -6,7 +6,7 @@ import { ensureDataDir, memoryDir, type Config } from "./config.ts";
 import { checkPrecision, distilledBody, inboundLinks, MIN_DECISIONS, pendingDecisions, type CheckPrecision } from "./librarian.ts";
 import { parseFrontmatter } from "./frontmatter.ts";
 import { inventory } from "./sources.ts";
-import { countBy, fmtBytes, isoDay } from "./util.ts";
+import { countBy, fmtBytes, isoDay, tildify } from "./util.ts";
 
 const CHECK_MEANING: Record<string, string> = {
   "stale.missing-path": "cites a repo path that no longer exists",
@@ -19,6 +19,10 @@ const CHECK_MEANING: Record<string, string> = {
   "duplicate.near": "nearly the same text as another note",
   "contradiction.candidate": "same subject as another note, neither cites the other",
   "contradiction.self-correction": "records a changed belief",
+  "stale.symbol-moved": "on trial: names a symbol in a file that no longer has it; the name occurs elsewhere",
+  "stale.symbol-gone": "on trial: names a symbol or a line that is no longer in the file, nor anywhere else",
+  "stale.ticket-state": "on trial: speaks of open work on a ticket the tracker reports as closed",
+  "stale.tool-option": "on trial: quotes an option the tool's help does not list",
   "structure.orphan": "not reachable from MEMORY.md",
   "structure.dangling-link": "links to a file that does not exist",
   "structure.link-to-archived": "links to a note the librarian archived",
@@ -84,6 +88,11 @@ export function auditMarkdown(cfg: Config, s: Status, perProject: Map<string, Qu
         "",
       );
     }
+  }
+  if (s.stores.length) {
+    out.push("## Memory held by other harnesses", "");
+    out.push("Read only, never written. `recall` searches these notes and marks each hit with its store. No check runs on them: this kit cannot tell which repo one speaks of.", "");
+    out.push(table(["store", "file", "read", "notes", "past the review age", "newest"], s.stores.map((x) => [x.store, tildify(x.path), x.read ? "yes" : `no: ${x.why ?? "format not recognised"}`, x.notes, x.pastReview, x.newest?.slice(0, 10) ?? ""])), "");
   }
   const precision = checkPrecision(cfg);
   if (precision.length) {

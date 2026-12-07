@@ -36,6 +36,7 @@ If the write-time hook is installed, the result of writing a note may carry a li
 
 - A flag line (`> [librarian:stale …]`, `> [librarian:contradiction …]`) means a reader found a problem. Read the flag before using the note.
 - Grade C or D, or an age past the review age, means verify against the code or the source before you rely on it.
+- A hit that starts with a name in brackets, such as `[codex]`, is a note another harness on this machine holds. No check has run on it and this kit cannot change it: verify it before you rely on it, and do not try to flag or decide on it.
 - `librarian recall "<words>" --sessions` searches what the user asked in past sessions, including sessions whose transcripts are gone.
 
 ## When two notes disagree
@@ -91,7 +92,7 @@ Run one when asked to prune or audit, or when `librarian status` shows a long re
    Every decision needs a reason. It is the provenance of the change. For a distill, also give `description`: one line saying what the short note now holds. The harness uses a note's description to decide when to recall it, and the old one describes work in progress.
 
 6. **Show before you change.** `librarian audit` writes `pending.md` into the report folder: every pending change with the exact text each note would become. Give the user that path and wait. `librarian apply` rewrites and moves notes; run it only when the user has said to, and prefer `librarian apply <file>` for the first few.
-7. **After a pass.** `librarian status --checks` shows how often a reader agreed with each check. Tell the user which checks were mostly overruled: those are the ones to tighten.
+7. **After a pass.** `librarian status --checks` shows how often a reader agreed with each check. Tell the user which checks were mostly overruled: those are the ones to tighten. Findings marked `info` from a check on trial (`stale.symbol-…`, `stale.ticket-state`, `stale.tool-option`) do not rank a note; `librarian queue --check <finding>` lists them when the user wants to sample one.
 8. **After apply.** A distilled note keeps its index line: reword it if it speaks of work in progress. After a merge, links to the merged note follow it. After an archive they do not: `apply` lists the notes that still link to it, and the next scan marks them `structure.link-to-archived`. Decide where each link should go and run `librarian relink <archived.md> <target.md>`, or remove the link. `librarian restore <file>` undoes any single change.
 
 Do not apply while another session is in the middle of writing the same notes or the index. Do not delete a note by hand: an archive can be restored and a deletion cannot.

@@ -60,9 +60,10 @@ Rebuild the index: digest new transcripts, read every note, run the checks, buil
 | Option | Meaning |
 | --- | --- |
 | `--gh` | Also look up the state of each pull request that notes reference, through the `gh` CLI. `stale.work-landed` and `stale.pr-state` rest on these states. Every state is remembered: a later run with `--gh` asks only about open and new ones, and a run without it reuses what is remembered. |
+| `--tickets` | Also look up the state of each ticket that notes reference, with the command the config names in `ticketCommand`. `stale.ticket-state` rests on these states. Closed states are remembered and not asked for again. Without the config key the option is refused. |
 | `--no-transcripts` | Skip the transcripts. Fast, for when only notes changed. |
 | `--project <key>` | Scan one project's notes only. |
-| `--scheduled` | For the entry that [`schedule`](#schedule) prints. Prints one dated line, refuses `--gh`, and exits quietly when another scan is running. |
+| `--scheduled` | For the entry that [`schedule`](#schedule) prints. Prints one dated line, refuses `--gh` and `--tickets`, runs no command from the config, and exits quietly when another scan is running. |
 
 ```
 $ librarian scan
@@ -72,7 +73,7 @@ Prompts on record: 2. Tools catalogued: 6.
   -fixture-repo                                10 notes    13 findings
 ```
 
-Reads: `~/.claude/projects/**`, `~/.claude/history.jsonl`, skill folders, MCP config files (server names and transport only), each project's repo (to check paths; `git` is called read-only). Writes: `index.sqlite` in the data folder, and one line in `scans.jsonl`. With `--gh`: calls GitHub through your own `gh`. Without it nothing leaves the machine.
+Reads: `~/.claude/projects/**`, `~/.claude/history.jsonl`, skill folders, MCP config files (server names and transport only), each project's repo (to check paths, names and line numbers; `git` and `grep` are called read-only), and another harness's memory store where one is found (read-only; a line `other store: …` says how many notes were read). Writes: `index.sqlite` in the data folder, and one line in `scans.jsonl`. With `--gh`: calls GitHub through your own `gh`. With `--tickets`: runs your ticket command. A scan run by hand also runs the help commands named in `toolHelp`. With none of these configured or asked for, nothing leaves the machine and no command of yours is run.
 
 Without `--gh`, a pull request that no lookup has asked about counts as possibly open, so a note is not called finished on a guess. Run `scan --gh` now and then to refresh the states.
 
@@ -141,7 +142,7 @@ Decisions logged: 0 · pending apply: 0
 
 When the last scan is older than half the transcript retention period, a line starting with `!!` comes second. It says how many transcripts have no digest yet and on which day the harness is due to delete the oldest.
 
-When proposals of the [reflection pass](#add) wait for a ruling, the last line also says how many.
+When proposals of the [reflection pass](#add) wait for a ruling, the last line also says how many. Once ticket states were looked up, a `Ticket states` line gives the day. For each memory store of another harness, an `Other store` line says how many notes were read from it.
 
 The `Pull-request states` line says where the pull-request findings come from: the last scan looked them up, or it reused the states of an earlier lookup, with its date.
 
@@ -185,7 +186,8 @@ The reading list: notes most likely to be stale, duplicated or contradicted, mos
 | --- | --- | --- |
 | `--top <n>` | 20 | How many. |
 | `--action <name>` | | Only notes with this suggestion: `merge`, `distill-or-archive`, `verify-against-code`, `compare`, `link-or-archive`, `refresh`, `split`, `keep`. |
-| `--min <score>` | 1 | Lowest score to show. |
+| `--check <finding>` | | Only notes this check names, whatever their score. `--check stale.symbol` takes both symbol checks. This is how a [check on trial](concepts.md#checks-on-trial) is sampled. |
+| `--min <score>` | 1 | Lowest score to show. With `--check`: 0. |
 
 ```
 $ librarian queue --top 2
@@ -276,6 +278,16 @@ $ librarian recall cache key --sessions
 ```
 
 A line starting with `!` is a caution: a finding or a flag. Treat such a hit as a lead to verify.
+
+Notes that another harness holds are searched too, and listed after this harness's own, three at most:
+
+```
+[codex] zeppelin-deploy  (4d old, held by another harness)
+    Zeppelin deploy
+    ! held by codex, not by this harness: no check has run on it, and this kit cannot change it
+```
+
+See [Concepts](concepts.md#other-stores).
 
 ### check
 

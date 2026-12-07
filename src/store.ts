@@ -29,6 +29,10 @@ CREATE INDEX IF NOT EXISTS findings_note ON findings(project, file);
 CREATE TABLE IF NOT EXISTS tools (id TEXT PRIMARY KEY, kind TEXT, intent TEXT, json TEXT NOT NULL);
 CREATE VIRTUAL TABLE IF NOT EXISTS tools_fts USING fts5(id UNINDEXED, name, description, intent, tokenize='porter unicode61');
 CREATE TABLE IF NOT EXISTS pr_states (repo TEXT, number INTEGER, state TEXT, merged_at TEXT, fetched TEXT, PRIMARY KEY (repo, number));
+CREATE TABLE IF NOT EXISTS ticket_states (id TEXT PRIMARY KEY, state TEXT, closed INTEGER, fetched TEXT);
+CREATE TABLE IF NOT EXISTS tool_help (tool TEXT, command TEXT, text TEXT, fetched TEXT, PRIMARY KEY (tool, command));
+CREATE TABLE IF NOT EXISTS store_notes (store TEXT NOT NULL, id TEXT NOT NULL, name TEXT, description TEXT, body TEXT, touched TEXT, PRIMARY KEY (store, id));
+CREATE VIRTUAL TABLE IF NOT EXISTS store_notes_fts USING fts5(store UNINDEXED, id UNINDEXED, name, description, body, tokenize='porter unicode61');
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 `;
 

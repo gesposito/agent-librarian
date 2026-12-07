@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,11 +17,12 @@ const { parseFrontmatter } = await import("../src/frontmatter.ts");
 const { extractRefs, extractLinks } = await import("../src/memory.ts");
 const { cliHeads, toolKeys } = await import("../src/transcripts.ts");
 const { removeIndexEntries, readFlags, readLedger, withDescription, archivedNotes, effectiveWeights } = await import("../src/librarian.ts");
-const { buildRepoIndex, classifyPaths, similarPairs } = await import("../src/checks.ts");
+const { buildRepoIndex, checkCodeRefs, classifyPaths, extractCodeRefs, listedOptions, ON_TRIAL, quotedOptions, similarPairs } = await import("../src/checks.ts");
 const { intentOf } = await import("../src/catalog.ts");
 const { resolveProjectPath } = await import("../src/config.ts");
 const { inventory } = await import("../src/sources.ts");
 const { openStore } = await import("../src/store.ts");
+const { writeReports } = await import("../src/report.ts");
 
 const cfg = api.loadConfig();
 const findings = (check: string) => api.findingsFor(cfg, { project: PROJECT, check });
@@ -139,7 +141,7 @@ describe("audit checks on the fixture", () => {
   });
   test("a removed worktree marks finished work, separately from moved code", () => {
     expect(files("stale.worktree-gone")).toEqual(["project_launch.md"]);
-    const r = classifyPaths([".claude/worktrees/launch", "src/here.ts", "/api/v2/users"], { root: fx.repo, topLevel: new Set([".claude", "src"]), ignored: () => new Set() });
+    const r = classifyPaths([".claude/worktrees/launch", "src/here.ts", "/api/v2/users"], { root: fx.repo, topLevel: new Set([".claude", "src"]), ignored: () => new Set(), findWord: () => [] });
     expect(r).toMatchObject({ checked: 2, goneWorktrees: [".claude/worktrees/launch"], missingCode: [] });
   });
   test("old notes that speak in the present tense are flagged, by type-specific age", () => {
@@ -823,6 +825,172 @@ describe("the reflection pass proposes and never writes", () => {
     expect(candidates()).toEqual([]);
     expect(api.status(cfg, NOW).proposalsWaiting).toBe(0);
     expect(() => api.rejectProposal(cfg, "nope", "r")).toThrow("No proposal or candidate matches");
+  });
+});
+
+describe("claims other sources can contradict: symbols, tool options, tickets", () => {
+  const at = (file: string) => join(fx.memory, file);
+  const note = (name: string, type: string, body: string) => `---\nname: ${name}\ndescription: ${name} for the checks on trial\nmetadata:\n  type: ${type}\n---\n\n${body}\n`;
+  const of = (check: string, file: string) => findings(check).find((f) => f.file === file);
+  const help = join(fx.home, "acme-help.txt");
+  const tracker = join(fx.home, "tracker.sh");
+  const calls = () => (existsSync(`${tracker}.calls`) ? readFileSync(`${tracker}.calls`, "utf8").trim().split("\n") : []);
+  const machine = { ...cfg, toolHelp: { acme: `cat ${help}` }, ticketCommand: `sh ${tracker} {id}` };
+
+  beforeAll(() => {
+    writeFileSync(join(fx.repo, "src/queue.ts"), Array.from({ length: 30 }, (_, i) => `export const line${i + 1} = ${i + 1};`).join("\n") + "\n");
+    writeFileSync(join(fx.repo, "src/limits.ts"), "export const retryLimit = 5;\n");
+    writeFileSync(help, "Usage: acme test [options]\n  --watch          rerun on change\n  --new-name <n>   name the run\n  --[no-]color     colour the output\n  --shard=<i/n>    run one shard\n");
+    writeFileSync(tracker, `echo "$1" >> "$0.calls"\ncase "$1" in\n  ACME-77) echo "Done";;\n  ACME-90) echo "In Progress"; echo "assigned";;\n  *) exit 1;;\nesac\n`);
+    writeAged(at("reference_symbols.md"), note("symbols", "reference", [
+      "`retryLimit` is in `src/queue.ts`, read by the worker.",
+      "The gate is read at `src/queue.ts:41`, and `src/queue.ts:12` sets the default.",
+      "`here` in `src/here.ts` still holds.",
+      "`oldHelper` in `src/queue.ts` was removed in the cleanup.",
+      "`Queue.vanished()` lives in `src/queue.ts`.",
+    ].join("\n")));
+    writeAged(at("reference_tool.md"), note("tool", "reference", [
+      "Run `acme test --watch --old-name nightly | tee --append out.log` to see it.",
+      "Pass `--shard` to acme for big suites, and `--no-color` in CI.",
+      "`other --strange` belongs to another tool.",
+      "For acme, `--renamed-flag` was renamed last spring.",
+      "```",
+      "acme test --dry-run",
+      "```",
+    ].join("\n")));
+    writeAged(at("project_blocked.md"), note("blocked", "project", "The rollout is blocked on ACME-77.\nACME-90 is still open.\nACME-42 was mentioned once.\nACME-77 again, with no claim."));
+  });
+
+  test("names and line numbers are read out of a note, and what the note calls renamed is skipped", () => {
+    const refs = extractCodeRefs("`Queue.retryLimit()` in `src/queue.ts:12`.\n`src/limits.ts` exports `maxJobs`.\n`config.json` in `src/app/` and `ab` in `src/x.ts` are not symbols.\nSee `src/queue.ts:41-60` and `src/my-queue.ts:7:60`.\n`gone` in `src/x.ts` was renamed.");
+    expect(refs.symbols).toEqual([{ symbol: "retryLimit", path: "src/queue.ts" }, { symbol: "maxJobs", path: "src/limits.ts" }]);
+    expect(refs.lines).toEqual([{ path: "src/queue.ts", line: 12 }, { path: "src/queue.ts", line: 60 }, { path: "src/my-queue.ts", line: 7 }]);
+  });
+
+  test("a name that left its file is moved when the code has it elsewhere, gone otherwise; a line past the end is gone", async () => {
+    await api.scan(cfg, { now: NOW });
+    const moved = of("stale.symbol-moved", "reference_symbols.md")!;
+    expect(moved.detail).toBe("`retryLimit` is no longer in src/queue.ts and now occurs in src/limits.ts");
+    const gone = of("stale.symbol-gone", "reference_symbols.md")!;
+    expect(gone.detail).toBe("`vanished` is no longer in src/queue.ts, nor anywhere else in the code; cites line 41 of src/queue.ts, which now has 30 lines");
+    // No other note of the fixture names a symbol that left.
+    expect(files("stale.symbol-moved")).toEqual(["reference_symbols.md"]);
+    expect(files("stale.symbol-gone")).toEqual(["reference_symbols.md"]);
+  });
+
+  test("in a git repo a path written from inside a module is resolved, and only tracked code counts as elsewhere", () => {
+    const root = mkdtempSync(join(tmpdir(), "librarian-git-"));
+    const git = (...args: string[]) => Bun.spawnSync(["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { stdout: "ignore", stderr: "ignore" });
+    try {
+      git("init", "-q");
+      mkdirSync(join(root, "packages/core/src"), { recursive: true });
+      writeFileSync(join(root, "packages/core/src/queue.ts"), "export const kept = 1;\n");
+      writeFileSync(join(root, "packages/core/src/limits.ts"), "export const retryLimit = 5;\n");
+      git("add", "-A");
+      git("commit", "-qm", "add");
+      writeFileSync(join(root, "scratch.ts"), "const draftOnly = 1;\n");
+      const r = checkCodeRefs(extractCodeRefs("`kept` in `src/queue.ts`. `retryLimit` in `src/queue.ts`. `draftOnly` in `core/src/queue.ts`. `x12` in `src/missing.ts`."), buildRepoIndex(root));
+      expect(r).toEqual({ checked: 3, moved: [{ symbol: "retryLimit", path: "src/queue.ts", now: ["packages/core/src/limits.ts"] }], gone: [{ symbol: "draftOnly", path: "core/src/queue.ts" }], pastEnd: [] });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("an option a note quotes for a configured tool is checked against the tool's help", async () => {
+    expect([...listedOptions(readFileSync(help, "utf8"))].sort()).toEqual(["--color", "--new-name", "--no-color", "--shard", "--watch"]);
+    expect(quotedOptions("Run `acme test --watch -v --old-name=x | tee --append log`. Use `--shard` with acme. `--lonely` names no tool.", ["acme"])).toEqual([{ tool: "acme", option: "--watch" }, { tool: "acme", option: "--old-name" }, { tool: "acme", option: "--shard" }]);
+    // Without the config key nothing is run and nothing is said.
+    expect(files("stale.tool-option")).toEqual([]);
+    await api.scan(machine, { now: NOW });
+    expect(findings("stale.tool-option").map((f) => [f.file, f.detail])).toEqual([["reference_tool.md", "quotes `--old-name` for acme, `--dry-run` for acme, which the tool's help does not list"]]);
+  });
+
+  test("a scheduled scan runs no help command and uses the text it remembers", async () => {
+    writeFileSync(help, "Usage: acme test\n  --watch --shard --[no-]color\n  --old-name\n  --dry-run\n");
+    await api.scan(machine, { now: NOW, scheduled: true });
+    expect(files("stale.tool-option")).toEqual(["reference_tool.md"]);
+    await api.scan(machine, { now: NOW });
+    expect(files("stale.tool-option")).toEqual([]);
+  });
+
+  test("ticket states are looked up only on request, a closed one is asked about once, and open work on it is flagged", async () => {
+    expect(calls()).toEqual([]);
+    expect(files("stale.ticket-state")).toEqual([]);
+    await expect(api.scan(cfg, { now: NOW, tickets: true })).rejects.toThrow("No ticket lookup is configured");
+    await expect(api.scan(machine, { now: NOW, tickets: true, scheduled: true })).rejects.toThrow("A scheduled scan stays offline: leave out the ticket lookup.");
+
+    await api.scan(machine, { now: NOW, tickets: true });
+    expect([...new Set(calls())].sort()).toEqual(["ACME-42", "ACME-77", "ACME-90"]);
+    expect(findings("stale.ticket-state").map((f) => [f.file, f.detail])).toEqual([["project_blocked.md", 'says "blocked on" of ACME-77, which the tracker reports as "Done"']]);
+    expect(api.status(cfg, NOW).ticketStatesAsOf).toBe(NOW.toISOString());
+
+    // The next lookup leaves the closed ticket alone; a scan without the lookup runs nothing and keeps the finding.
+    const before = calls().length;
+    await api.scan(machine, { now: NOW, tickets: true });
+    expect(calls().slice(before).sort()).toEqual(["ACME-42", "ACME-90"]);
+    await api.scan(machine, { now: NOW });
+    expect(calls()).toHaveLength(before + 2);
+    expect(files("stale.ticket-state")).toEqual(["project_blocked.md"]);
+    expect(api.readScanLog(cfg).slice(-2).map((e) => e.tickets)).toEqual([true, undefined]);
+  });
+
+  test("a check on trial is reported, not scored, and is no caution in recall", () => {
+    for (const check of ["stale.symbol-moved", "stale.symbol-gone", "stale.ticket-state"]) expect(findings(check).map((f) => f.severity)).toEqual(["info"]);
+    expect([...ON_TRIAL].filter((c) => c in effectiveWeights(cfg))).toEqual([]);
+    const listed = api.queue(cfg, { project: PROJECT, check: "stale.symbol", now: NOW });
+    expect(listed.map((i) => i.file)).toEqual(["reference_symbols.md"]);
+    // The note is new and has nothing else against it: the findings on trial add nothing to its score.
+    expect(listed[0]!.score).toBe(api.queue(cfg, { project: PROJECT, minScore: 0, top: 100, now: NOW }).find((i) => i.file === "reference_tool.md")!.score);
+    expect(api.recall(cfg, "retryLimit worker", { project: PROJECT, now: NOW }).find((h) => h.file === "reference_symbols.md")!.cautions).toEqual([]);
+  });
+});
+
+describe("memory held by another harness is read and never written", () => {
+  const dir = join(fx.home, ".codex");
+  const store = join(dir, "memories_1.sqlite");
+  const make = (schema: string, fill?: (db: Database) => void) => {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    const db = new Database(store);
+    db.run(schema);
+    fill?.(db);
+    db.close();
+  };
+
+  test("its notes are found by recall, marked with their source, and the store's files are untouched", async () => {
+    make("CREATE TABLE stage1_outputs (thread_id TEXT PRIMARY KEY, source_updated_at INTEGER NOT NULL, raw_memory TEXT NOT NULL, rollout_summary TEXT NOT NULL, rollout_slug TEXT, generated_at INTEGER NOT NULL)", (db) => {
+      const add = db.prepare("INSERT INTO stage1_outputs VALUES (?,?,?,?,?,?)");
+      add.run("thread-1", 0, "The zeppelin deploy needs the harbor token refreshed first.", "# Zeppelin deploy\nRefresh the harbor token before a zeppelin deploy.", "zeppelin-deploy", Math.floor(+NOW / 1000) - 4 * 86_400);
+      add.run("thread-2", 0, "The old gondola route was retired.", "Gondola route notes.", null, Math.floor(+NOW / 1000) - 400 * 86_400);
+    });
+    const [bytes, listing] = [readFileSync(store), readdirSync(dir)];
+    const res = await api.scan(cfg, { now: NOW });
+    expect(res.stores).toEqual([{ store: "codex", read: true, notes: 2, why: undefined }]);
+    expect(readFileSync(store).equals(bytes)).toBe(true);
+    expect(readdirSync(dir)).toEqual(listing);
+
+    const hits = api.recall(cfg, "zeppelin harbor token", { now: NOW });
+    expect(hits.filter((h) => h.source)).toMatchObject([{ source: "codex", project: "store:codex", file: "zeppelin-deploy", description: "Zeppelin deploy", ageDays: 4, grade: "-", cautions: [expect.stringContaining("held by codex")] }]);
+    // An old one says so; a note of this harness never carries a source.
+    expect(api.recall(cfg, "gondola route", { now: NOW }).find((h) => h.source)!.cautions[1]).toContain("past the review age");
+    expect(api.recall(cfg, "cache key", { project: PROJECT, now: NOW }).filter((h) => h.source)).toEqual([]);
+    expect(api.status(cfg, NOW).stores).toMatchObject([{ store: "codex", read: true, notes: 2, pastReview: 1 }]);
+    expect(inventory(cfg).find((s) => s.what === "Codex memories (SQLite)")!.note).toContain("read by `scan`, read-only: 2 memories");
+    const report = readFileSync(join(writeReports(cfg, NOW).dir, "audit.md"), "utf8");
+    expect(report).toContain("## Memory held by other harnesses");
+    expect(report).toMatch(/\| codex \| \S+memories_1\.sqlite \| yes \| 2 \| 1 \| 2026-11-30 \|/);
+  });
+
+  test("a store in a format the kit does not know is listed as not read, and nothing fails", async () => {
+    make("CREATE TABLE something_else (id TEXT)");
+    const res = await api.scan(cfg, { now: NOW });
+    expect(res.stores).toEqual([{ store: "codex", read: false, notes: 0, why: "format not recognised" }]);
+    expect(inventory(cfg).find((s) => s.what === "Codex memories (SQLite)")!.note).toBe("not read: format not recognised");
+    expect(api.recall(cfg, "zeppelin harbor token", { now: NOW }).filter((h) => h.source)).toEqual([]);
+    writeFileSync(store, "not a database at all");
+    expect((await api.scan(cfg, { now: NOW })).stores![0]).toMatchObject({ read: false, notes: 0 });
+    rmSync(dir, { recursive: true, force: true });
+    expect((await api.scan(cfg, { now: NOW })).stores).toEqual([]);
   });
 });
 

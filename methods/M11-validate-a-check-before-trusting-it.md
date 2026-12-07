@@ -10,7 +10,8 @@
 5. After a reading pass, compare the readers' verdicts with what each check had nominated. That is the check's real precision. The comparison is made by code: every decision records the checks that had fired on the note, and `librarian status --checks` gives, per check, the share of its nominations a reader ruled anything other than keep, with the verdicts that followed.
 6. Let the weight follow. From twenty rulings on, a check's weight in the score is half its fixed weight and half its measured share. Never let it reach zero: a check nobody reads cannot be seen to improve.
 7. Put each false alarm you fixed into the synthetic fixture, so it stays fixed.
-8. A new check starts with no weight. It is reported and listed, and counts toward the score only after its findings on real notes have been sampled.
+8. A new check starts on trial, with no weight. Its findings are reported as context: they are counted and listed, they do not move the reading list, and they are not shown as cautions when a note is recalled. `librarian queue --check <finding>` lists the notes it names.
+9. To end the trial, read twenty of the check's findings on real notes. Tighten it where it was wrong and read again. When most of a sample is right, give the check a weight in the code and take it off the trial list. When most of a sample is false alarms and no distinction separates them, remove the check: a check nobody can trust costs more than the staleness it finds.
 
 **First use.** Every check in this table was too broad in its first version.
 
@@ -25,15 +26,18 @@
 
 Precision is no longer kept here as a table made by hand. `librarian status --checks` prints it from the decision log of the machine it runs on, and `librarian backfill` completes a pass that was logged before checks were recorded. What the first pass showed, in words: the missing-path check, before its last tightening, and the same-subject pairs were rarely what they suggested; near-duplicates were; and a project note whose work had landed needed attention every time, yet could rarely be archived outright.
 
+The four checks added after that pass (a name that left its file, a line past the end of a file, open work on a closed ticket, an option a tool no longer lists) are on trial. Their sample is still to be read; see the follow-ups in [BACKLOG](BACKLOG.md).
+
 That last pair is the reason no check is allowed to act, and the reason the table shows the verdicts beside the share: a check can be right every time about the fact and wrong most of the time about what to do.
 
 **Source.** [FOLD] "measure, change one thing at a time, and keep what holds up", said there of agent designs and applied here to checks. [OYI] deterministic code for what is deterministic, a reader for what is not.
 
-**Commands.** `librarian status --checks` · `librarian backfill` · `librarian audit` (the table is in `audit.md`)
+**Commands.** `librarian status --checks` · `librarian backfill` · `librarian audit` (the table is in `audit.md`) · `librarian queue --check <finding>`
 
 **Pitfalls.**
 - A count going down is not proof. Open the findings that remain.
+- A check that finds nothing has not been validated. Its strict patterns may simply not match how notes are written; loosening them is a new check, and starts its own trial.
 - The share measures "needed attention", not "the suggestion was right". Read the verdicts column before changing what a check suggests.
 - A ruling logged twice before `apply` is one judgment. Count the last form only, or a pass that had to be re-logged doubles its checks.
 
-**Code.** `src/librarian.ts` (`checkPrecision`, `effectiveWeights`, `backfillChecks`), `test/fixture.ts`, `test/librarian.test.ts`
+**Code.** `src/checks.ts` (`ON_TRIAL`), `src/librarian.ts` (`FIXED_WEIGHTS`, `checkPrecision`, `effectiveWeights`, `backfillChecks`), `test/fixture.ts`, `test/librarian.test.ts`
