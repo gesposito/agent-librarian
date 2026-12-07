@@ -14,6 +14,8 @@ const HELP = `librarian: memory hygiene and a tool catalog for coding agents
     sources                      where knowledge sits, by layer
     scan [--gh] [--no-transcripts] [--project P]
                                  rebuild the index (--gh also looks up pull-request states)
+    schedule [--print] [--at HH:MM] [--format launchd|cron]
+                                 print the entry that runs an offline scan every day; you install it
     audit                        scan summary, and write the dated report folder
     status                       numbers only, no report
     queue [--top N] [--action A] the librarian's reading list, most suspect first
@@ -118,10 +120,19 @@ function projectArg(cfg: Config, args: Args): string {
   return api.defaultProject(cfg, str(args.project));
 }
 
+/** Where the pull-request findings of the last scan came from. */
+function prStatesLine(s: api.Status): string {
+  if (!s.prStatesAsOf) return "never looked up (`librarian scan --gh` does it)";
+  const day = s.prStatesAsOf.slice(0, 10);
+  return s.prStatesChecked ? `looked up in the last scan (${day})` : `reused from the lookup of ${day}; the last scan made none`;
+}
+
 function printStatus(cfg: Config) {
   const s = api.status(cfg);
   const w = s.window;
   console.log(`Last scan ${s.lastScan?.slice(0, 16).replace("T", " ")} UTC · ${w?.transcripts ?? 0} transcripts from ${w?.sessions ?? 0} sessions (${w?.from?.slice(0, 10)} to ${w?.to?.slice(0, 10)})${w?.deleted ? ` · ${w.deleted} deleted, digests kept` : ""}`);
+  if (s.scan.warning) console.log(`!!  ${s.scan.warning}`);
+  console.log(`Pull-request states: ${prStatesLine(s)}`);
   for (const p of s.projects) {
     console.log(`\n${p.project}`);
     console.log(`  ${p.notes} notes, ${p.indexes} index files, ${fmtBytes(p.bytes)} · ${Object.entries(p.byType).map(([k, v]) => `${v} ${k}`).join(", ")}`);
@@ -160,11 +171,30 @@ async function main() {
     }
 
     case "scan": {
-      const res = await api.scan(cfg, { projects: str(args.project) ? [str(args.project)!] : undefined, transcripts: args.transcripts !== false, gh: Boolean(args.gh), log: json ? undefined : (m) => console.error(m) });
+      const scheduled = Boolean(args.scheduled);
+      const res = await api.scan(cfg, { projects: str(args.project) ? [str(args.project)!] : undefined, transcripts: args.transcripts !== false, gh: Boolean(args.gh), scheduled, log: json || scheduled ? undefined : (m) => console.error(m) });
       if (json) return print(res);
+      // Nobody watches a scheduled scan: one dated line, for the log file its output goes to.
+      if (scheduled) {
+        const t = res.transcripts;
+        return print(`${new Date().toISOString().slice(0, 19)}Z ${res.skipped ? "skipped: another scan was running" : `scan: ${t.digested} transcript(s) read, ${t.added} new, ${t.gone} gone; ${res.projects.reduce((n, p) => n + p.notes, 0)} notes`}`);
+      }
       console.log(`Transcripts: ${res.transcripts.files} on disk, ${res.transcripts.digested} read now, ${res.transcripts.kept} unchanged, ${res.transcripts.gone} gone since last scan.`);
       console.log(`Prompts on record: ${res.prompts}. Tools catalogued: ${res.tools}.`);
       for (const p of res.projects) console.log(`  ${pad(p.project, 62)} ${pad(p.notes + " notes", 11)} ${p.findings} findings${p.repo ? "" : "  (repo not found: path checks skipped)"}`);
+      return;
+    }
+
+    case "schedule": {
+      const fmt = str(args.format);
+      const sched = api.scheduleEntry(cfg, { at: str(args.at), format: fmt as "launchd" | "cron" | undefined });
+      if (json) return print(sched);
+      if (args.print) return print(sched.entry);
+      console.log(`This ${sched.format === "launchd" ? "launchd agent" : "crontab line"} runs \`librarian scan --scheduled\` once a day. The scan is incremental, makes no network call, and steps aside if another scan is running. Nothing has been installed.\n`);
+      console.log(sched.entry);
+      console.log(`\nTo install it:\n${sched.install.map((l) => `  ${l}`).join("\n")}`);
+      console.log(`\nTo remove it:\n${sched.remove.map((l) => `  ${l}`).join("\n")}`);
+      console.log(`\nIts output goes to ${tildify(sched.log)}; every scan is also recorded in ${tildify(join(cfg.dataDir, "scans.jsonl"))}. \`librarian doctor\` shows when a scheduled scan last ran.`);
       return;
     }
 
@@ -370,13 +400,11 @@ async function main() {
       ok(existsSync(join(cfg.claudeHome, "history.jsonl")), "prompt history present", "no prompt history: provenance can only come from transcripts");
       ok(existsSync(configPath()), `machine config at ${tildify(configPath())}`, `no machine config at ${tildify(configPath())} (optional: defaults are used)`);
       ok(existsSync(join(cfg.dataDir, "index.sqlite")), `index at ${tildify(cfg.dataDir)}`, "no index yet: run `librarian scan`");
-      let retention: unknown;
-      try {
-        retention = JSON.parse(readFileSync(join(cfg.claudeHome, "settings.json"), "utf8")).cleanupPeriodDays;
-      } catch {
-        // no settings file
-      }
-      lines.push(`note transcripts are kept ${retention ?? "30 (default)"} days; scan at least that often, or session digests are lost with them`);
+      const health = api.scanHealth(cfg);
+      lines.push(`note transcripts are kept ${health.retentionDays} days; scan at least that often, or session digests are lost with them`);
+      if (health.lastScan) ok(!health.late, `last scan ${health.ageDays} day(s) ago; ${health.undigested} transcript(s) not digested yet`, health.warning ?? "");
+      else if (health.warning) lines.push(`!!   ${health.warning}`);
+      ok(Boolean(health.lastScheduled), `a scheduled scan last ran ${health.lastScheduled?.slice(0, 16).replace("T", " ")} UTC`, "no scheduled scan on record: `librarian schedule` prints an entry that runs one daily");
       try {
         for (const p of api.status(cfg).projects) lines.push(`${projectRepo(cfg, p.project) ? "ok  " : "!!  "} ${p.project} -> ${projectRepo(cfg, p.project) ?? "repo not found; set projects[key].repo in the machine config"}`);
       } catch {

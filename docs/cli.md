@@ -22,7 +22,7 @@ A repeated option collects its values: `--stale "a" --stale "b"`.
 | Look | Use | Decide | Other |
 | --- | --- | --- | --- |
 | [`sources`](#sources) | [`recall`](#recall) | [`decide`](#decide) | [`doctor`](#doctor) |
-| [`scan`](#scan) | [`check`](#check) | [`flag`](#flag), [`unflag`](#unflag) | [`mcp`](#mcp) |
+| [`scan`](#scan), [`schedule`](#schedule) | [`check`](#check) | [`flag`](#flag), [`unflag`](#unflag) | [`mcp`](#mcp) |
 | [`status`](#status), [`audit`](#audit) | [`tools`](#tools) | [`apply`](#apply) | [`help`](#help) |
 | [`queue`](#queue), [`note`](#note) | | [`restore`](#restore), [`relink`](#relink), [`backup`](#backup) | |
 | [`unsaved`](#unsaved) | | | |
@@ -58,9 +58,10 @@ Rebuild the index: digest new transcripts, read every note, run the checks, buil
 
 | Option | Meaning |
 | --- | --- |
-| `--gh` | Also look up the state of each pull request that notes reference, through the `gh` CLI. Needed for `stale.work-landed` and `stale.pr-state`. Merged and closed states are remembered, so later runs ask only about open ones. |
+| `--gh` | Also look up the state of each pull request that notes reference, through the `gh` CLI. `stale.work-landed` and `stale.pr-state` rest on these states. Every state is remembered: a later run with `--gh` asks only about open and new ones, and a run without it reuses what is remembered. |
 | `--no-transcripts` | Skip the transcripts. Fast, for when only notes changed. |
 | `--project <key>` | Scan one project's notes only. |
+| `--scheduled` | For the entry that [`schedule`](#schedule) prints. Prints one dated line, refuses `--gh`, and exits quietly when another scan is running. |
 
 ```
 $ librarian scan
@@ -70,9 +71,51 @@ Prompts on record: 2. Tools catalogued: 6.
   -fixture-repo                                10 notes    13 findings
 ```
 
-Reads: `~/.claude/projects/**`, `~/.claude/history.jsonl`, skill folders, MCP config files (server names and transport only), each project's repo (to check paths; `git` is called read-only). Writes: `index.sqlite` in the data folder. With `--gh`: calls GitHub through your own `gh`.
+Reads: `~/.claude/projects/**`, `~/.claude/history.jsonl`, skill folders, MCP config files (server names and transport only), each project's repo (to check paths; `git` is called read-only). Writes: `index.sqlite` in the data folder, and one line in `scans.jsonl`. With `--gh`: calls GitHub through your own `gh`. Without it nothing leaves the machine.
 
-Run it at least once per transcript retention period. See [Concepts](concepts.md#the-index).
+Without `--gh`, a pull request that no lookup has asked about counts as possibly open, so a note is not called finished on a guess. Run `scan --gh` now and then to refresh the states.
+
+Only one scan runs at a time. A second one stops with "Another scan is running".
+
+Run it at least once per transcript retention period, or let the machine do it: see [`schedule`](#schedule) and [Concepts](concepts.md#the-index).
+
+### schedule
+
+Print the entry that makes this machine run a scan every day. Nothing is installed: you install the entry yourself.
+
+```
+librarian schedule [--print] [--at HH:MM] [--format launchd|cron]
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--print` | | Print only the entry, so it can be redirected into a file. |
+| `--at <HH:MM>` | 12:30 | Local time of day. |
+| `--format <name>` | `launchd` on macOS, `cron` elsewhere | Which kind of entry. |
+
+The entry runs `librarian scan --scheduled` with the full paths of Bun and of the kit, the folders on your `PATH` at the moment you print it (the scan calls `git`), and any `AGENT_LIBRARIAN_*` variable that is set.
+
+```
+$ librarian schedule
+This launchd agent runs `librarian scan --scheduled` once a day. …
+
+<?xml version="1.0" encoding="UTF-8"?>
+…
+To install it:
+  librarian schedule --print > ~/Library/LaunchAgents/agent-librarian.scan.plist
+  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/agent-librarian.scan.plist
+  launchctl kickstart gui/$(id -u)/agent-librarian.scan    # optional: run it once now
+
+To remove it:
+  launchctl bootout gui/$(id -u)/agent-librarian.scan
+  rm ~/Library/LaunchAgents/agent-librarian.scan.plist
+```
+
+With `--format cron` the entry is one crontab line, and the install line is `(crontab -l 2>/dev/null; librarian schedule --print --format cron) | crontab -`.
+
+A launchd agent that was due while the machine slept runs when it wakes. A cron job that was due while the machine was off or asleep is skipped until the next day.
+
+The scheduled scan writes one line per run to `scan-schedule.log` in the data folder. `librarian doctor` shows when a scheduled scan last ran. If you move the kit or Bun to another path, print and install the entry again.
 
 ### status
 
@@ -81,6 +124,7 @@ The numbers from the last scan: notes by type, provenance grades, how full the m
 ```
 $ librarian status
 Last scan 2026-12-04 18:35 UTC · 1 transcripts from 1 sessions (2026-11-20 to 2026-11-20)
+Pull-request states: never looked up (`librarian scan --gh` does it)
 
 -fixture-repo
   10 notes, 3 index files, 2.8 KB · 1 feedback, 2 project, 7 reference
@@ -93,6 +137,10 @@ Last scan 2026-12-04 18:35 UTC · 1 transcripts from 1 sessions (2026-11-20 to 2
 
 Decisions logged: 0 · pending apply: 0
 ```
+
+When the last scan is older than half the transcript retention period, a line starting with `!!` comes second. It says how many transcripts have no digest yet and on which day the harness is due to delete the oldest.
+
+The `Pull-request states` line says where the pull-request findings come from: the last scan looked them up, or it reused the states of an earlier lookup, with its date.
 
 ### audit
 
@@ -420,7 +468,7 @@ Copy the project's memory folder to `<data>/backups/` now. `apply` does this by 
 
 ### doctor
 
-Check the setup: the runtime, helper programs, the harness's home folder, the config in use, the index, the transcript retention period, and each project with the repo it resolved to. A line starting with `!!` needs fixing.
+Check the setup: the runtime, helper programs, the harness's home folder, the config in use, the index, the transcript retention period, how long ago the last scan ran and how many transcripts wait for one, when a scheduled scan last ran, and each project with the repo it resolved to. A line starting with `!!` needs fixing.
 
 ### mcp
 

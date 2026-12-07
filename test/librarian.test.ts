@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeFixture, NOW, PROJECT, type Fixture } from "./fixture.ts";
@@ -20,6 +20,7 @@ const { buildRepoIndex, classifyPaths, similarPairs } = await import("../src/che
 const { intentOf } = await import("../src/catalog.ts");
 const { resolveProjectPath } = await import("../src/config.ts");
 const { inventory } = await import("../src/sources.ts");
+const { openStore } = await import("../src/store.ts");
 
 const cfg = api.loadConfig();
 const findings = (check: string) => api.findingsFor(cfg, { project: PROJECT, check });
@@ -388,6 +389,116 @@ describe("source inventory", () => {
     expect(inventory(cfg).some((s) => s.layer === "scratch")).toBe(false);
     const scratch = inventory({ ...cfg, localDirs: [".scratch"] }).filter((s) => s.layer === "scratch");
     expect(scratch.map((s) => s.what).sort()).toEqual(["logs: repo", "temp files: repo"]);
+  });
+});
+
+describe("scans keep the evidence", () => {
+  const DAY = 86_400_000;
+  const transcript = (name: string) => join(fx.claudeHome, "projects", PROJECT, `${name}.jsonl`);
+  const prompt = (session: string, text: string) => JSON.stringify({ type: "user", timestamp: "2026-12-03T10:00:00.000Z", sessionId: session, message: { role: "user", content: text } }) + "\n";
+
+  test("a deleted transcript keeps its digest, and every scan is written to the scan log", async () => {
+    writeFileSync(transcript("sess-b"), prompt("sess-b", "what does the importer do"));
+    const first = await api.scan(cfg, { now: NOW });
+    expect(first.transcripts).toMatchObject({ digested: 1, added: 1, gone: 0 });
+    unlinkSync(transcript("sess-b"));
+    const second = await api.scan(cfg, { now: NOW });
+    expect(second.transcripts).toMatchObject({ digested: 0, added: 0, gone: 1 });
+    const w = api.status(cfg, NOW).window!;
+    expect(w.deleted).toBe(1);
+    expect(w.sessions).toBe(2);
+    const log = api.readScanLog(cfg).slice(-2);
+    expect(log.map((e) => [e.scheduled, e.transcripts!.added, e.transcripts!.gone])).toEqual([[false, 1, 0], [false, 0, 1]]);
+    expect(log[1]!.ts).toBe(NOW.toISOString());
+  });
+
+  test("a late scan warns and says how long the oldest undigested transcript has left", () => {
+    const recent = api.scanHealth(cfg, new Date(+NOW + 3 * DAY));
+    expect(recent).toMatchObject({ ageDays: 3, retentionDays: 30, undigested: 0, late: false });
+    expect(recent.warning).toBeUndefined();
+    // A session from two days after the last scan, looked at eighteen days later.
+    writeFileSync(transcript("sess-c"), prompt("sess-c", "one more question"));
+    utimesSync(transcript("sess-c"), new Date(+NOW + 2 * DAY), new Date(+NOW + 2 * DAY));
+    const later = new Date(+NOW + 20 * DAY);
+    const h = api.scanHealth(cfg, later);
+    expect(h).toMatchObject({ ageDays: 20, undigested: 1, late: true, daysLeft: 12, firstLoss: "2027-01-05" });
+    expect(h.warning).toContain("The last scan was 20 days ago, more than half the 30-day transcript retention");
+    expect(h.warning).toContain("1 transcript(s) are not digested; the oldest is due to be deleted in 12 day(s), on 2027-01-05");
+    expect(api.status(cfg, later).scan.warning).toBe(h.warning);
+    // A shorter retention period in the harness settings moves the date.
+    writeFileSync(join(fx.claudeHome, "settings.json"), JSON.stringify({ cleanupPeriodDays: 20 }));
+    expect(api.scanHealth(cfg, later)).toMatchObject({ retentionDays: 20, daysLeft: 2 });
+    unlinkSync(join(fx.claudeHome, "settings.json"));
+    unlinkSync(transcript("sess-c"));
+  });
+
+  test("two scans never run at once: a manual one is refused, a scheduled one steps aside, a dead one's lock is taken", async () => {
+    const lock = join(fx.dataDir, "scan.lock");
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
+    const before = api.status(cfg, NOW).lastScan;
+    await expect(api.scan(cfg, { now: new Date(+NOW + DAY), transcripts: false })).rejects.toThrow("Another scan is running");
+    const stepped = await api.scan(cfg, { now: new Date(+NOW + DAY), scheduled: true });
+    expect(stepped.skipped).toContain("Another scan is running");
+    expect(api.status(cfg, NOW).lastScan).toBe(before);
+    expect(api.readScanLog(cfg).pop()).toMatchObject({ scheduled: true, skipped: "another scan was running" });
+    expect(existsSync(lock)).toBe(true);
+
+    // The process that wrote this lock has exited: the lock is left over, not held.
+    writeFileSync(lock, JSON.stringify({ pid: Bun.spawnSync(["true"]).pid, started: new Date().toISOString() }));
+    const ran = await api.scan(cfg, { now: NOW, scheduled: true });
+    expect(ran.skipped).toBeUndefined();
+    expect(existsSync(lock)).toBe(false);
+    expect(api.readScanLog(cfg).pop()).toMatchObject({ scheduled: true, lookup: false });
+    expect(api.scanHealth(cfg, NOW).lastScheduled).toBe(NOW.toISOString());
+    await expect(api.scan(cfg, { scheduled: true, gh: true })).rejects.toThrow("stays offline");
+  });
+
+  test("a scan without the lookup reuses the pull-request states it remembers", async () => {
+    const project = "-fixture-landed";
+    const repo = join(fx.home, "landed");
+    const memory = join(fx.claudeHome, "projects", project, "memory");
+    mkdirSync(memory, { recursive: true });
+    mkdirSync(repo, { recursive: true });
+    for (const args of [["init", "-q"], ["remote", "add", "origin", "git@example.invalid:acme/widgets.git"]]) Bun.spawnSync(["git", "-C", repo, ...args], { stdout: "ignore", stderr: "ignore" });
+    const projectNote = (name: string, body: string) => writeAged(join(memory, `project_${name}.md`), `---\nname: ${name}\ndescription: x\nmetadata:\n  type: project\n---\n\n${body}\n`);
+    projectNote("shipped", "Done in #2001 and #2002.");
+    projectNote("half", "Needs #2001 and #2003.");
+    projectNote("waiting", "Follows #2001; #2004 comes next.");
+    writeAged(join(memory, "MEMORY.md"), "- [shipped](project_shipped.md), [half](project_half.md), [waiting](project_waiting.md)\n");
+    const there = { ...cfg, projects: { ...cfg.projects, [project]: { repo } } };
+    const landed = () => api.findingsFor(cfg, { project, check: "stale.work-landed" }).map((f) => f.file);
+
+    // No lookup was ever made: nothing to go on, nothing claimed.
+    await api.scan(there, { projects: [project], now: NOW, transcripts: false });
+    expect(landed()).toEqual([]);
+    expect(api.status(cfg, NOW).prStatesAsOf).toBeUndefined();
+
+    // What an earlier lookup would have left behind: two merged or closed, one open, and #2003 never asked about.
+    const db = openStore(cfg);
+    for (const [n, state] of [[2001, "MERGED"], [2002, "CLOSED"], [2004, "OPEN"]] as const) db.run("INSERT INTO pr_states(repo, number, state, merged_at, fetched) VALUES (?,?,?,?,?)", ["acme/widgets", n, state, null, "2026-12-01T08:00:00.000Z"]);
+    db.close();
+    await api.scan(there, { projects: [project], now: NOW, transcripts: false });
+    expect(landed()).toEqual(["project_shipped.md"]);
+    expect(api.status(cfg, NOW)).toMatchObject({ prStatesChecked: false, prStatesAsOf: "2026-12-01T08:00:00.000Z" });
+  });
+
+  test("the schedule entry is a launchd agent on macOS and one crontab line elsewhere, with the paths filled in", () => {
+    const opts = { bun: "/opt/bun/bin/bun", cli: "/kit/src/cli.ts", at: "07:05", env: { PATH: "/usr/bin:/bin:/no/such/folder", AGENT_LIBRARIAN_DATA: fx.dataDir, SECRET_TOKEN: "x" } };
+    const mac = api.scheduleEntry(cfg, { ...opts, platform: "darwin" });
+    expect(mac.format).toBe("launchd");
+    for (const part of ["<string>agent-librarian.scan</string>", "<string>/opt/bun/bin/bun</string>", "<string>/kit/src/cli.ts</string>", "<string>scan</string>", "<string>--scheduled</string>", "<integer>7</integer>", "<integer>5</integer>", `<string>${fx.dataDir}</string>`, "<string>/usr/bin:/bin</string>"]) expect(mac.entry).toContain(part);
+    // Only the kit's own variables travel with the job, and nothing in the entry asks for the network.
+    expect(mac.entry).not.toContain("SECRET_TOKEN");
+    expect(mac.entry).not.toContain("--gh");
+    if (existsSync("/usr/bin/plutil")) {
+      const file = join(fx.home, "entry.plist");
+      writeFileSync(file, mac.entry);
+      expect(Bun.spawnSync(["/usr/bin/plutil", "-lint", file]).exitCode).toBe(0);
+    }
+    const cron = api.scheduleEntry(cfg, { ...opts, platform: "linux" });
+    expect(cron.format).toBe("cron");
+    expect(cron.entry).toBe(`5 7 * * * PATH=/usr/bin:/bin AGENT_LIBRARIAN_DATA=${fx.dataDir} /opt/bun/bin/bun run /kit/src/cli.ts scan --scheduled >> ${fx.dataDir}/scan-schedule.log 2>&1`);
+    expect(() => api.scheduleEntry(cfg, { at: "25:00" })).toThrow("Cannot read the time");
   });
 });
 

@@ -43,9 +43,10 @@ export function auditMarkdown(cfg: Config, s: Status, perProject: Map<string, Qu
   out.push(
     `Scanned ${s.lastScan?.slice(0, 16).replace("T", " ")} UTC. Transcripts on record: ${w?.transcripts ?? 0} files from ${w?.sessions ?? 0} sessions, ${w?.from?.slice(0, 10) ?? "?"} to ${w?.to?.slice(0, 10) ?? "?"}` +
       (w?.deleted ? ` (${w.deleted} already deleted by the harness; their digests are kept).` : ".") +
-      ` Pull-request states ${s.prStatesChecked ? "were" : "were not"} looked up.`,
+      ` Pull-request states: ${!s.prStatesAsOf ? "never looked up" : s.prStatesChecked ? `looked up in this scan (${s.prStatesAsOf.slice(0, 10)})` : `reused from the lookup of ${s.prStatesAsOf.slice(0, 10)}`}.`,
     "",
   );
+  if (s.scan.warning) out.push(`**Late scan.** ${s.scan.warning}`, "");
   for (const p of s.projects) {
     out.push(`## ${p.project}`, "");
     const g = p.grades;

@@ -14,6 +14,18 @@ The scan found no memory notes. Check `librarian doctor` and `librarian sources`
 **`Cannot parse config at …`**
 The config file is not valid JSON. A common cause is a single backslash in a `match` pattern; in JSON a backslash is written twice.
 
+**`Another scan is running (process …, started …).`**
+Only one scan runs at a time. Wait for the other one. If that process is gone and the message persists, delete `scan.lock` in the data folder. A scheduled scan that meets a running one exits quietly and records `skipped` in `scans.jsonl`.
+
+**`A scheduled scan stays offline: leave out the pull-request lookup.`**
+`scan --scheduled` was given `--gh`. The schedule must work with no network. Run `librarian scan --gh` by hand when you want fresh pull-request states.
+
+**`Cannot read the time "…". Give it as HH:MM, for example 12:30.`**
+`schedule --at` takes a 24-hour time.
+
+**`Unknown schedule format "…". Use launchd or cron.`**
+`schedule --format` takes one of those two.
+
 **`A decision needs a reason: it is the provenance of the change.`**
 Add `--reason "…"`.
 
@@ -60,6 +72,15 @@ The repo could not be found from the project's folder name. Add it under `projec
 
 **`scan --gh` finds no merged pull requests.**
 `gh` is missing or not signed in (`gh auth status`), or the notes reference pull requests of a different repo than the project's. The lookup asks only the project's own repo.
+
+**`status` or `doctor` says the last scan is late.**
+The last scan is older than half the harness's transcript retention period. Run `librarian scan`. The message gives the day the oldest undigested transcript is due to be deleted; a scan before that day loses nothing.
+
+**I installed the schedule and `doctor` says no scheduled scan is on record.**
+The entry has not fired yet, or it failed. Look at `scan-schedule.log` in the data folder. On macOS, `launchctl print gui/$(id -u)/agent-librarian.scan` shows the agent's state and last exit code, and `launchctl kickstart gui/$(id -u)/agent-librarian.scan` runs it now. The entry holds the full paths of Bun and the kit as they were when it was printed: after moving either, print and install it again. macOS may also ask for permission the first time a background program reads a repo kept in Documents, Desktop or Downloads.
+
+**The pull-request findings are out of date.**
+A scan without `--gh` reuses the states of the last lookup. `librarian status` shows its date. Run `librarian scan --gh`.
 
 **A tool I use shows as `unused`.**
 Usage is counted from the sessions in the index. Look at the window in `librarian status`. Sessions older than the harness's retention period that were never scanned are gone.

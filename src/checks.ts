@@ -17,7 +17,8 @@ export type Finding = {
   data?: Record<string, unknown>;
 };
 
-export type PrState = { state: "OPEN" | "MERGED" | "CLOSED"; mergedAt?: string | null; isDraft?: boolean };
+/** UNKNOWN: the note names the number and no lookup has asked about it yet. It may be open. */
+export type PrState = { state: "OPEN" | "MERGED" | "CLOSED" | "UNKNOWN"; mergedAt?: string | null; isDraft?: boolean };
 
 export type CheckInput = {
   cfg: Config;
@@ -294,7 +295,7 @@ export function runChecks(input: CheckInput): Finding[] {
 
     if (prStates && n.refs.prs.length) {
       const known = n.refs.prs.map((p) => [p, prStates.get(p)] as const).filter(([, s]) => s);
-      const open = known.filter(([, s]) => s!.state === "OPEN").map(([p]) => p);
+      const open = known.filter(([, s]) => s!.state === "OPEN" || s!.state === "UNKNOWN").map(([p]) => p);
       if (known.length && !open.length && n.type === "project") {
         add(n, "stale.work-landed", "warn", `all ${known.length} referenced PR(s) are merged or closed: what is left to remember from this project note?`, { data: { prs: known.map(([p, s]) => `${p}:${s!.state}`) } });
       }

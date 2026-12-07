@@ -13,7 +13,7 @@ The work is split in two. Code does the bookkeeping: it counts, compares, ranks 
 
 `librarian <command>`. If it is not on the path, run `bun run <kit>/src/cli.ts <command>`, where `<kit>` is the folder this file is linked from. Add `--json` for machine-readable output and `--project <key>` for a project other than the largest. `librarian help` lists everything.
 
-If a command says there is no index, run `librarian scan` first. Run `librarian scan --gh` when you need pull-request states.
+If a command says there is no index, run `librarian scan` first. Run `librarian scan --gh` when you need fresh pull-request states; a scan without it reuses the last ones. If `librarian status` opens with a late-scan warning, run a scan and tell the user: `librarian schedule` prints an entry that would run it daily, and installing it is their step.
 
 ## When you are about to write a note
 

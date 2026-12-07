@@ -46,7 +46,7 @@ This lists where knowledge sits on your machine, by layer. Nothing has been inde
 librarian scan --gh
 ```
 
-The first scan reads every transcript, so it takes the longest. Later scans read only what changed. Leave out `--gh` to stay offline; you then get no findings about merged or closed pull requests.
+The first scan reads every transcript, so it takes the longest. Later scans read only what changed. Leave out `--gh` to stay offline; the findings about merged or closed pull requests then rest on the states the last `--gh` scan remembered, and there are none until one has run.
 
 ```
 librarian audit
@@ -56,6 +56,16 @@ This prints the summary and writes a dated report folder. Open two files in it:
 
 - `audit.md`: the state of your memory and the top of the reading list.
 - `CATALOG.md`: your tools by intent, with usage and recommendations.
+
+## Let the machine scan
+
+A scan that depends on someone remembering it is the one that gets missed, and a transcript deleted before a scan leaves nothing behind.
+
+```
+librarian schedule
+```
+
+This prints an entry for the machine's scheduler (launchd on macOS, cron elsewhere) and the two commands that install it. The entry runs an offline scan once a day. Nothing is installed until you run those commands. From then on `librarian doctor` shows when a scheduled scan last ran, and `status` warns if scans stop.
 
 ## What to do with the report
 
@@ -93,7 +103,8 @@ The verdicts, and what each one does, are in [Concepts](concepts.md#verdicts). T
 | check a note before writing it | `librarian check draft.md` |
 | know which tool fits a task | `librarian tools "<task>"` |
 | see whether a pruning pass is due | `librarian status` |
-| keep the record complete | `librarian scan`, at least once per retention period |
+| keep the record complete | install the entry from `librarian schedule` once; or `librarian scan`, at least once per retention period |
+| refresh pull-request states | `librarian scan --gh` |
 
 ## Using it with an agent
 

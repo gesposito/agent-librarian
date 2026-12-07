@@ -8,8 +8,10 @@
 3. Store digests in the one durable table. When a transcript disappears, keep its digest and mark it as no longer present.
 4. Take prompts from the prompt history file when there is one: it outlives transcripts.
 5. Scan incrementally (by file size and modification time), so a scan after the first takes seconds and can run often.
+6. Hand the scan to the machine's scheduler, once a day, offline. Print the entry and let the owner install it. Lock the scan so a scheduled run and a manual one never overlap, and log every run so the schedule can be seen to work.
+7. Warn when the last scan is older than half the retention period, with the number of transcripts not yet digested and the day the oldest is due to be deleted. Half, because a warning at the full period comes after the loss.
 
-**Commands.** `librarian scan` · `librarian recall "<words>" --sessions` · `librarian doctor` (states the retention period)
+**Commands.** `librarian scan` · `librarian schedule` · `librarian recall "<words>" --sessions` · `librarian doctor` (states the retention period, the age of the last scan, and when a scheduled scan last ran)
 
 **Source.** [AM]: transcripts are the bottom layer, and the "ground truth" a note is validated against. [OYI]: "keep your brain and your skills in a repo you control". Neither says that transcripts expire: that is the harness's retention setting, and it is why the digest has to be taken in time.
 
@@ -19,5 +21,7 @@
 - Parse only the lines you need. A transcript line holding a large tool result is megabytes; test for the record type as a substring before parsing JSON.
 - A subagent's calls are in their own files. Without them, tool usage is undercounted.
 - Raising the retention period is a harness setting and the owner's choice. Until then, the scan interval must be shorter than the retention period.
+- A scheduled scan must not need the network. Anything it would have looked up has to be remembered from the last manual lookup, or the reading list changes with the way the scan was started.
+- The schedule entry holds absolute paths. It stops working when the runtime or the kit moves, and it fails silently: that is what the late-scan warning is for.
 
-**Code.** `src/transcripts.ts`, `src/scan.ts`, `src/store.ts`
+**Code.** `src/transcripts.ts`, `src/scan.ts`, `src/schedule.ts`, `src/store.ts`

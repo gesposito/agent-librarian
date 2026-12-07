@@ -6,18 +6,20 @@
  *   const cfg = loadConfig();
  *   for (const q of queue(cfg, { top: 5 })) console.log(q.file, recall(cfg, q.name ?? q.file, { k: 3 }));
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { intentOf, summarizeCatalog, type ToolEntry } from "./catalog.ts";
 import { listProjects, loadConfig, memoryDir, type Config } from "./config.ts";
+import { readScanLog, transcriptFiles } from "./scan.ts";
 import { pendingDecisions, readFlags, readLedger, type LedgerEvent } from "./librarian.ts";
 import { extractRefs } from "./memory.ts";
 import type { Provenance } from "./provenance.ts";
 import { ftsAny, ftsQuery, getMeta, openStore, type Store } from "./store.ts";
-import { daysBetween, tokens } from "./util.ts";
+import { daysBetween, isoDay, tokens } from "./util.ts";
 
 export { loadConfig } from "./config.ts";
-export { scan } from "./scan.ts";
+export { scan, readScanLog, ScanRunning } from "./scan.ts";
+export { scheduleEntry } from "./schedule.ts";
 export { applyDecisions, backupMemory, decide, flagNote, relinkNotes, restoreNote, unflagNote, pendingDecisions } from "./librarian.ts";
 
 export type FindingRow = { project: string; file: string; check: string; severity: string; detail: string; related: string[] };
@@ -72,10 +74,90 @@ export function defaultProject(cfg: Config, wanted?: string): string {
   }
 }
 
+/** How long the harness keeps a transcript before deleting it, in days. */
+export function retentionDays(cfg: Config): number {
+  try {
+    const n = Number(JSON.parse(readFileSync(join(cfg.claudeHome, "settings.json"), "utf8")).cleanupPeriodDays);
+    if (Number.isFinite(n) && n > 0) return n;
+  } catch {
+    // no settings file, or none we can read: the harness default applies
+  }
+  return 30;
+}
+
+export type ScanHealth = {
+  lastScan?: string;
+  ageDays?: number;
+  retentionDays: number;
+  /** Transcripts on disk with no digest yet, or changed since theirs was taken. */
+  undigested: number;
+  /** The day the harness is due to delete the oldest of them. */
+  firstLoss?: string;
+  daysLeft?: number;
+  /** The last scan is older than half the retention period. */
+  late: boolean;
+  /** The last scan the machine's scheduler started, if any. */
+  lastScheduled?: string;
+  warning?: string;
+};
+
+/**
+ * Is the evidence safe? A digest can only be taken while the transcript exists, so what matters is how
+ * long ago the last scan ran against how long the harness keeps transcripts. Works without an index.
+ */
+export function scanHealth(cfg: Config, now = new Date()): ScanHealth {
+  const retention = retentionDays(cfg);
+  let lastScan: string | undefined;
+  const known = new Map<string, { size: number; mtime: number }>();
+  if (existsSync(join(cfg.dataDir, "index.sqlite"))) {
+    const db = openStore(cfg, { readonly: true });
+    try {
+      lastScan = getMeta<string>(db, "lastScan");
+      for (const r of db.query("SELECT path, size, mtime FROM digests").all() as any[]) known.set(r.path, r);
+    } finally {
+      db.close();
+    }
+  }
+  let undigested = 0;
+  let oldest = Infinity;
+  for (const f of transcriptFiles(cfg, listProjects(cfg))) {
+    let st;
+    try {
+      st = statSync(f.path);
+    } catch {
+      continue;
+    }
+    const prev = known.get(f.path);
+    if (prev && prev.size === st.size && prev.mtime === Math.floor(st.mtimeMs)) continue;
+    undigested++;
+    oldest = Math.min(oldest, st.mtimeMs);
+  }
+  const ageDays = lastScan ? daysBetween(lastScan, now) : undefined;
+  const late = ageDays === undefined ? undigested > 0 && daysBetween(oldest, now) > retention / 2 : ageDays > retention / 2;
+  const out: ScanHealth = { lastScan, ageDays, retentionDays: retention, undigested, late };
+  if (undigested) {
+    out.firstLoss = isoDay(oldest + retention * 86_400_000);
+    out.daysLeft = retention - daysBetween(oldest, now);
+  }
+  out.lastScheduled = readScanLog(cfg).filter((e) => e.scheduled && !e.skipped).pop()?.ts;
+  if (late) {
+    const when = ageDays === undefined ? "No scan has run yet" : `The last scan was ${ageDays} days ago, more than half the ${retention}-day transcript retention`;
+    const risk = !undigested
+      ? "No transcript is waiting, so nothing is at risk yet."
+      : `${undigested} transcript(s) are not digested; the oldest is due to be deleted ${out.daysLeft! > 0 ? `in ${out.daysLeft} day(s), on ${out.firstLoss}` : "now"}.`;
+    out.warning = `${when}. ${risk} Run \`librarian scan\`; \`librarian schedule\` prints an entry that runs it daily.`;
+  }
+  return out;
+}
+
 export type Status = {
   lastScan?: string;
   window?: { from?: string; to?: string; sessions: number; transcripts: number; deleted: number };
+  /** Whether the last scan made that lookup, or had none to go on. */
   prStatesChecked: boolean;
+  /** When pull-request states were last looked up. A scan without the lookup reuses them. */
+  prStatesAsOf?: string;
+  scan: ScanHealth;
   projects: Array<{
     project: string;
     notes: number;
@@ -102,6 +184,8 @@ export function status(cfg: Config, now = new Date()): Status {
       lastScan: getMeta(db, "lastScan"),
       window: getMeta(db, "window"),
       prStatesChecked: getMeta<boolean>(db, "gh") ?? false,
+      prStatesAsOf: (db.query("SELECT MAX(fetched) at FROM pr_states").get() as { at: string | null } | null)?.at ?? undefined,
+      scan: scanHealth(cfg, now),
       projects: [],
       pendingDecisions: pendingDecisions(cfg).length,
       decisionsLogged: readLedger(cfg).filter((e) => e.event === "decide").length,

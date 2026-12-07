@@ -48,6 +48,7 @@ Without the install step, every command works as `bun run src/cli.ts <command>`.
 | --- | --- |
 | `sources` | where knowledge sits, by layer |
 | `scan` | rebuild the index; digest new transcripts |
+| `schedule` | print the entry that runs an offline scan every day; you install it |
 | `status`, `audit` | the numbers; `audit` also writes the reports |
 | `queue` | the reading list, most suspect first |
 | `note <file>` | one note: provenance, findings, flags, decisions |
@@ -67,7 +68,7 @@ Without the install step, every command works as `bun run src/cli.ts <command>`.
 | | |
 | --- | --- |
 | This folder | code, specs, method cards, a synthetic test fixture. Nothing private. |
-| `~/.local/share/agent-librarian` | the index, session digests, the decision log, reports, the archive, backups. Private. |
+| `~/.local/share/agent-librarian` | the index, session digests, the decision log, the scan log, reports, the archive, backups. Private. |
 | `~/.config/agent-librarian/config.json` | this machine's repos, script folders, in-house intent rules, review ages |
 
 ## Folders

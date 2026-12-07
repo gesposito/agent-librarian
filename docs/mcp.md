@@ -160,7 +160,7 @@ The state of the memory library. Use it to decide whether a pruning pass is due.
 | `project` | string | optional |
 | `top` | integer 0 to 50 | how many entries of the reading list; default 10 |
 
-Returns the time of the last scan, the window of sessions it covers, the chosen project's numbers (notes by type, grades, how full the index is, findings by check), the other projects with their note counts, and the top of the reading list. Each entry has the file, score, suggested action (`consider`), type, age, grade, and the findings that put it there (`why`).
+Returns the time of the last scan, a `scanWarning` when that scan is late and transcripts are at risk, the window of sessions it covers, the chosen project's numbers (notes by type, grades, how full the index is, findings by check), the other projects with their note counts, and the top of the reading list. Each entry has the file, score, suggested action (`consider`), type, age, grade, and the findings that put it there (`why`).
 
 ## What is deliberately missing
 

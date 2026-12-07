@@ -10,15 +10,16 @@
 3. `librarian doctor`. Read the retention line: it says how often a scan must run.
 4. `librarian sources` to see what this machine holds ([M01](M01-inventory-by-layer.md)).
 5. `librarian scan --gh` (leave out `--gh` to stay offline), then `librarian audit`. Open `audit.md` and `CATALOG.md` in the report folder.
-6. Tune the machine config:
+6. `librarian schedule`, and install the entry it prints, so the scan no longer depends on anyone remembering it ([M02](M02-digest-transcripts-before-they-expire.md)).
+7. Tune the machine config:
    - `scriptDirs`: folders of in-house scripts to list in the catalog;
    - `localDirs`: the folder inside your repos where you keep machine-local files, if you have one;
    - `intents`: rules that put in-house tool names into intent groups (`librarian tools --intent uncategorized` shows what needs one);
    - `projects`: a repo path for any project `doctor` could not resolve;
    - `staleDays`: review ages, if the defaults do not fit.
-7. Validate the checks on this machine's notes before trusting the queue ([M11](M11-validate-a-check-before-trusting-it.md)). Notes written by other habits will trip other false alarms.
-8. Run a first reading pass on a dozen notes ([M06](M06-librarian-pass.md)). Apply nothing until the owner has read `pending.md`.
-9. The numbers of each run are in its dated report folder (`audit.json`). If you keep a run log, keep it in the data folder too: counts describe one machine and stay out of the kit.
+8. Validate the checks on this machine's notes before trusting the queue ([M11](M11-validate-a-check-before-trusting-it.md)). Notes written by other habits will trip other false alarms.
+9. Run a first reading pass on a dozen notes ([M06](M06-librarian-pass.md)). Apply nothing until the owner has read `pending.md`.
+10. The numbers of each run are in its dated report folder (`audit.json`). If you keep a run log, keep it in the data folder too: counts describe one machine and stay out of the kit.
 
 **Environment overrides.** `AGENT_LIBRARIAN_DATA`, `AGENT_LIBRARIAN_CONFIG`, `AGENT_LIBRARIAN_CLAUDE_HOME`, and `AGENT_LIBRARIAN_HOME` (used by the tests to stay out of the real home folder).
 

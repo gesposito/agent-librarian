@@ -2,7 +2,9 @@
 
 ## Purpose
 Find notes that are probably out of date or badly filed, using checks that can be run again and that never change a file.
+
 ## Requirements
+
 ### Requirement: Findings are suspicions with evidence
 Every check SHALL emit findings that name the note, the check, a severity of info, warn or high, a sentence a reader can act on, and the data it rests on. A check SHALL NOT change any file.
 
@@ -55,15 +57,27 @@ The system SHALL flag a note older than 30 days that describes a passing state, 
 - **THEN** a `stale.volatile-language` finding quotes the phrase and the age
 
 ### Requirement: Landed work is detected from pull-request states
-When pull-request lookup is requested, the system SHALL look up the state of each referenced pull request once, remember merged and closed states, and flag a project note whose referenced pull requests are all merged or closed.
+When pull-request lookup is requested, the system SHALL look up the state of each referenced pull request once, remember every state it is given, and flag a project note whose referenced pull requests are all merged or closed. A scan without the lookup SHALL make no network call and SHALL use the remembered states, so its findings are those of the last lookup. The status SHALL say whether the states were looked up in the last scan or reused, and from when.
 
 #### Scenario: All pull requests merged
 - **WHEN** a project note references three pull requests and all are merged
 - **THEN** a `stale.work-landed` finding is emitted
 
 #### Scenario: Lookup not requested
-- **WHEN** a scan runs without the lookup option
+- **WHEN** a scan runs without the lookup option and no state was ever remembered
 - **THEN** no network call is made and no pull-request finding is emitted
+
+#### Scenario: Lookup not requested, states remembered
+- **WHEN** a scan runs without the lookup option after an earlier scan remembered that a project note's two pull requests are merged
+- **THEN** no network call is made and the `stale.work-landed` finding is emitted again
+
+#### Scenario: A pull request remembered as open
+- **WHEN** a scan runs without the lookup option and one referenced pull request was open at the last lookup
+- **THEN** no `stale.work-landed` finding is emitted for that note
+
+#### Scenario: A pull request no lookup has asked about
+- **WHEN** a scan runs without the lookup option and a note references one merged pull request and one whose state was never looked up
+- **THEN** no `stale.work-landed` finding is emitted for that note
 
 ### Requirement: The injected index is measured against its load limit
 The system SHALL report when MEMORY.md exceeds the size or line count the harness loads, and warn from 70 percent of the size limit.
@@ -111,4 +125,3 @@ The system SHALL flag a note that links to a note the librarian archived and tha
 #### Scenario: The note is restored
 - **WHEN** an archived note is restored and a scan runs
 - **THEN** the finding is gone
-

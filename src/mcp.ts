@@ -84,6 +84,8 @@ server.registerTool(
       const q = api.queue(cfg, { project: chosen, top: top ?? 10, minScore: 4 });
       return {
         lastScan: s.lastScan,
+        // Present only when the last scan is late and session evidence is at risk.
+        scanWarning: s.scan.warning,
         window: s.window,
         project: s.projects.find((x) => x.project === chosen),
         otherProjects: s.projects.filter((x) => x.project !== chosen).map((x) => ({ project: x.project, notes: x.notes })),

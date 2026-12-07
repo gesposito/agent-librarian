@@ -19,6 +19,8 @@ Knowledge on a working machine sits in six places. `librarian sources` lists the
 
 A digest never holds tool output or command arguments.
 
+A scan run by hand is a scan that gets forgotten. `librarian schedule` prints an entry for the machine's own scheduler that runs one every day, offline. `status` and `doctor` warn when the last scan is older than half the retention period, and say how many transcripts have no digest yet and when the oldest of them is due to be deleted.
+
 ## Provenance and grades
 
 For every note the index records where it came from:
@@ -50,10 +52,12 @@ A finding is a suspicion with its evidence. Checks never change a file. Severity
 | `stale.missing-path` | The note cites code that git once tracked and that no longer exists. | Check the claim against the code as it is now. |
 | `stale.worktree-gone` | The note points at a worktree that has been removed. | The work is probably over. See if the note is still needed. |
 | `stale.missing-evidence` | A local or ignored file the note cites is gone. | The claim may still hold, but it can no longer be checked from that file. |
-| `stale.work-landed` | Every pull request a project note references is merged or closed. Needs `scan --gh`. | Read it: usually a few lessons are worth keeping and the rest is history. |
-| `stale.pr-state` | The note speaks of open work, and its pull requests are closed. Needs `scan --gh`. | Update the wording or the note. |
+| `stale.work-landed` | Every pull request a project note references is merged or closed. | Read it: usually a few lessons are worth keeping and the rest is history. |
+| `stale.pr-state` | The note speaks of open work, and its pull requests are closed. | Update the wording or the note. |
 | `stale.age` | Untouched past the review age for its type (project 45 days, reference 180, feedback 365). | Read it again. |
 | `stale.volatile-language` | An old note still says "in progress", "pending", "next step". | The state it describes has probably passed. |
+
+The two pull-request findings rest on states that `scan --gh` looks up and remembers. A scan without `--gh` reuses them and asks nothing, so the reading list does not change with the way the scan was started. A pull request that no lookup has asked about counts as possibly open. `status` says how old the states are.
 
 ### Contradiction and duplication
 

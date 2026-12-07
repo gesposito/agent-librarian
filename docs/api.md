@@ -38,7 +38,11 @@ if (check.related.length) console.log(check.advice);
 | --- | --- |
 | `loadConfig(overrides?)` | The configuration: defaults, then the machine config file, then `overrides`, then environment variables. |
 | `defaultProject(cfg, wanted?)` | A project key. `wanted` may be a key, its ending, or a part of one. Without it: the project with the most notes. |
-| `status(cfg)` | `Status`: last scan, session window, per-project counts, decisions logged and pending. |
+| `status(cfg)` | `Status`: last scan, session window, scan health, when pull-request states were last looked up, per-project counts, decisions logged and pending. |
+| `scanHealth(cfg)` | `ScanHealth`: age of the last scan, the retention period, transcripts with no digest yet, the day the oldest is due to be deleted, and a `warning` when the scan is late. Works without an index. |
+| `retentionDays(cfg)` | How many days the harness keeps a transcript. |
+| `readScanLog(cfg)` | `ScanLogEntry[]`: one entry per scan, oldest first. |
+| `scheduleEntry(cfg, { at?, format? })` | `Schedule`: the launchd agent or crontab line that runs a daily offline scan, with the commands to install and remove it. Installs nothing. |
 | `queue(cfg, { project?, top?, action?, minScore? })` | `QueueItem[]`: the reading list with findings. |
 | `noteInfo(cfg, ref, { project? })` | `NoteInfo` or `undefined`: one note with body, provenance, findings, flags, decisions. |
 | `recall(cfg, query, { project?, k? })` | `RecallHit[]`: `file`, `name`, `description`, `type`, `snippet`, `ageDays`, `grade`, `cautions`. |
@@ -56,7 +60,7 @@ Most read functions also accept `now` in their options, to compute ages as of an
 
 | Function | Effect |
 | --- | --- |
-| `await scan(cfg, { projects?, transcripts?, gh?, log? })` | Rebuilds the index in the data folder. `gh: true` looks up pull-request states. |
+| `await scan(cfg, { projects?, transcripts?, gh?, scheduled?, log? })` | Rebuilds the index in the data folder and appends to the scan log. `gh: true` looks up pull-request states; without it the remembered ones are used. Throws `api.ScanRunning` when another scan holds the lock; with `scheduled: true` it returns `{ skipped }` instead. |
 | `decide(cfg, { project, file, action, reason, by, evidence?, other?, lessons?, staleClaims?, confidence? })` | Appends a decision to the log. Throws without a reason. Does not write flags; the command line adds those. |
 | `flagNote(cfg, project, file, kind, text)` | Adds one flag line to the note. Returns `{ added, line }`. |
 | `unflagNote(cfg, project, file, kind?)` | Removes flags. Returns how many. |

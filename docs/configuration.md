@@ -82,6 +82,9 @@ Everything the kit derives from your machine. It holds private text. Keep it out
 | --- | --- | --- |
 | `index.sqlite` | The index. | Notes and the catalog are rebuilt by `scan`. Session digests of transcripts that no longer exist are not: deleting the index loses them. |
 | `decisions.jsonl` | The decision log, one event per line, append-only. | No. It is the record of every change and what `restore` reads. |
+| `scans.jsonl` | One line per scan: when, scheduled or not, transcripts read, digests added and marked as deleted. | Yes. `doctor` then no longer knows when a scheduled scan last ran. |
+| `scan-schedule.log` | What the scheduled scan printed: one line per run, and any error. | Yes. |
+| `scan.lock` | Present while a scan runs. | Only when no scan is running. A lock whose process is gone is cleared by the next scan. |
 | `archive/<project>/` | Notes moved out by `apply`, and the full text of distilled notes. | Only when you are sure you will not restore them. |
 | `backups/` | A `.tgz` of the memory folder before each `apply`. | Old ones, yes. |
 | `reports/<date>/` | Reports written by `audit`. | Yes. |

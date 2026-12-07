@@ -1,8 +1,8 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { aggregateUsage, buildCatalog } from "./catalog.ts";
 import { buildRepoIndex, runChecks, type Finding, type PrState } from "./checks.ts";
-import { listProjects, memoryDir, projectRepo, projectsDir, type Config } from "./config.ts";
+import { ensureDataDir, listProjects, memoryDir, projectRepo, projectsDir, type Config } from "./config.ts";
 import { archivedNotes, readLedger, scoreNote } from "./librarian.ts";
 import { buildResolver, lastTouched, loadNotes, type Note } from "./memory.ts";
 import { buildProvenance, type PromptRow, type WriteRec } from "./provenance.ts";
@@ -16,20 +16,107 @@ export type ScanOptions = {
   transcripts?: boolean;
   /** Look up the state of referenced pull requests with the `gh` CLI. Off by default: it calls the network. */
   gh?: boolean;
+  /** Started by the machine's scheduler, not by a person: stays offline, and steps aside if another scan is running. */
+  scheduled?: boolean;
   now?: Date;
   log?: (msg: string) => void;
 };
 
 export type ScanResult = {
   projects: Array<{ project: string; repo?: string; notes: number; findings: number }>;
-  transcripts: { files: number; digested: number; kept: number; gone: number };
+  /** `digested` counts transcripts read in this scan; `added` is how many of them had no digest before. */
+  transcripts: { files: number; digested: number; added: number; kept: number; gone: number };
   prompts: number;
   tools: number;
+  /** Set when a scheduled scan did nothing because another scan held the lock. */
+  skipped?: string;
 };
+
+/** One line of the scan log: what each scan read, so a schedule can be seen to work. */
+export type ScanLogEntry = {
+  ts: string;
+  scheduled: boolean;
+  /** Pull-request states were looked up over the network. */
+  lookup?: boolean;
+  ms?: number;
+  transcripts?: ScanResult["transcripts"];
+  notes?: number;
+  findings?: number;
+  skipped?: string;
+};
+
+export const scanLogPath = (cfg: Config): string => join(ensureDataDir(cfg), "scans.jsonl");
+
+export function readScanLog(cfg: Config): ScanLogEntry[] {
+  const p = join(cfg.dataDir, "scans.jsonl");
+  if (!existsSync(p)) return [];
+  const out: ScanLogEntry[] = [];
+  for (const line of readFileSync(p, "utf8").split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      out.push(JSON.parse(line));
+    } catch {
+      // a line cut short by a crash says nothing
+    }
+  }
+  return out;
+}
+
+export class ScanRunning extends Error {
+  constructor(pid: number | undefined, since: string | undefined) {
+    super(`Another scan is running (process ${pid ?? "?"}, started ${since?.slice(0, 16).replace("T", " ") ?? "?"} UTC). Wait for it to finish. If that process is gone, delete scan.lock in the data folder.`);
+  }
+}
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
+/** A lock older than this was left by a scan that died and whose process id went to something else. */
+const LOCK_MAX_AGE_MS = 6 * 3_600_000;
+
+/** Take the scan lock, or throw `ScanRunning`. Returns the function that gives it back. */
+function takeLock(cfg: Config): () => void {
+  const path = join(ensureDataDir(cfg), "scan.lock");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      // "wx" fails when the file exists: creating it is the test and the claim in one step.
+      writeFileSync(path, JSON.stringify({ pid: process.pid, started: new Date().toISOString() }), { flag: "wx" });
+      return () => {
+        try {
+          unlinkSync(path);
+        } catch {
+          // already gone
+        }
+      };
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      let held: { pid?: number; started?: string } = {};
+      try {
+        held = JSON.parse(readFileSync(path, "utf8"));
+      } catch {
+        // unreadable: treat as left over
+      }
+      const fresh = held.started !== undefined && Date.now() - +new Date(held.started) < LOCK_MAX_AGE_MS;
+      if (typeof held.pid === "number" && alive(held.pid) && fresh) throw new ScanRunning(held.pid, held.started);
+      try {
+        unlinkSync(path);
+      } catch {
+        // someone else cleared it
+      }
+    }
+  }
+  throw new ScanRunning(undefined, undefined);
+}
 
 type TranscriptFile = { path: string; project: string; session: string; agent?: string };
 
-function transcriptFiles(cfg: Config, projects: string[]): TranscriptFile[] {
+export function transcriptFiles(cfg: Config, projects: string[]): TranscriptFile[] {
   const out: TranscriptFile[] = [];
   for (const project of projects) {
     const dir = join(projectsDir(cfg), project);
@@ -90,6 +177,7 @@ async function refreshDigests(db: Store, files: TranscriptFile[], log: (m: strin
   };
   todo.sort((a, b) => a.size - b.size);
   const count = todo.length;
+  const added = todo.filter((f) => !known.has(f.path)).length;
   await Promise.all(Array.from({ length: 4 }, worker));
 
   // A transcript the harness has deleted keeps its digest: that row is now the only record of the session.
@@ -102,7 +190,7 @@ async function refreshDigests(db: Store, files: TranscriptFile[], log: (m: strin
       gone++;
     }
   }
-  return { files: files.length, digested: count, kept: files.length - count, gone };
+  return { files: files.length, digested: count, added, kept: files.length - count, gone };
 }
 
 function rebuildPrompts(db: Store, cfg: Config, digests: Digest[]): number {
@@ -138,49 +226,86 @@ function rebuildPrompts(db: Store, cfg: Config, digests: Digest[]): number {
   return n;
 }
 
-function fetchPrStates(db: Store, repo: string, numbers: number[], log: (m: string) => void): Map<number, PrState> {
-  const out = new Map<number, PrState>();
-  const remote = Bun.spawnSync(["git", "-C", repo, "remote", "get-url", "origin"]).stdout.toString().trim();
+const repoSlug = (repo: string): { owner: string; name: string; slug: string } | undefined => {
+  const remote = Bun.spawnSync(["git", "-C", repo, "remote", "get-url", "origin"], { stdout: "pipe", stderr: "ignore" }).stdout.toString().trim();
   const m = remote.match(/[:/]([^/:]+)\/([^/]+?)(?:\.git)?$/);
-  if (!m) return out;
-  const [owner, name] = [m[1]!, m[2]!];
-  const slug = `${owner}/${name}`;
+  return m ? { owner: m[1]!, name: m[2]!, slug: `${m[1]}/${m[2]}` } : undefined;
+};
+
+/**
+ * The state of each referenced pull request. With `lookup`, unknown and open numbers are asked for through
+ * `gh` and remembered. Without it nothing leaves the machine: the remembered states are used, and a number
+ * no lookup has asked about is UNKNOWN, so a note is never called finished on the strength of a guess.
+ */
+function prStatesFor(db: Store, repo: string, numbers: number[], lookup: boolean, log: (m: string) => void): Map<number, PrState> {
+  const out = new Map<number, PrState>();
+  const id = repoSlug(repo);
+  if (!id) return out;
+  const { owner, name, slug } = id;
   const cached = new Map((db.query("SELECT number, state, merged_at FROM pr_states WHERE repo = ?").all(slug) as any[]).map((r) => [r.number as number, r]));
-  // Merged and closed are final; only unknown and open numbers are worth asking about.
-  const need = numbers.filter((n) => !cached.has(n) || cached.get(n).state === "OPEN");
-  const save = db.prepare("INSERT INTO pr_states(repo, number, state, merged_at, fetched) VALUES (?,?,?,?,?) ON CONFLICT(repo, number) DO UPDATE SET state=excluded.state, merged_at=excluded.merged_at, fetched=excluded.fetched");
-  for (let i = 0; i < need.length; i += 40) {
-    const batch = need.slice(i, i + 40);
-    const query = `query { repository(owner: "${owner}", name: "${name}") { ${batch.map((n) => `p${n}: pullRequest(number: ${n}) { state mergedAt }`).join(" ")} } }`;
-    const res = Bun.spawnSync(["gh", "api", "graphql", "-f", `query=${query}`]);
-    let data: any;
-    try {
-      data = JSON.parse(res.stdout.toString())?.data?.repository;
-    } catch {
-      log(`  gh: no answer for ${slug} (${res.stderr.toString().trim().slice(0, 120)})`);
-      break;
-    }
-    for (const n of batch) {
-      const pr = data?.[`p${n}`];
-      // A number that is not a pull request (an issue, another repo's PR) is remembered so it is not asked again.
-      save.run(slug, n, pr?.state ?? "NOT_A_PR", pr?.mergedAt ?? null, new Date().toISOString());
-      if (pr?.state) cached.set(n, { number: n, state: pr.state, merged_at: pr.mergedAt });
+  if (!lookup && !cached.size) return out;
+  if (lookup) {
+    // Merged and closed are final; only unknown and open numbers are worth asking about.
+    const need = numbers.filter((n) => !cached.has(n) || cached.get(n).state === "OPEN");
+    const save = db.prepare("INSERT INTO pr_states(repo, number, state, merged_at, fetched) VALUES (?,?,?,?,?) ON CONFLICT(repo, number) DO UPDATE SET state=excluded.state, merged_at=excluded.merged_at, fetched=excluded.fetched");
+    for (let i = 0; i < need.length; i += 40) {
+      const batch = need.slice(i, i + 40);
+      const query = `query { repository(owner: "${owner}", name: "${name}") { ${batch.map((n) => `p${n}: pullRequest(number: ${n}) { state mergedAt }`).join(" ")} } }`;
+      const res = Bun.spawnSync(["gh", "api", "graphql", "-f", `query=${query}`]);
+      let data: any;
+      try {
+        data = JSON.parse(res.stdout.toString())?.data?.repository;
+      } catch {
+        log(`  gh: no answer for ${slug} (${res.stderr.toString().trim().slice(0, 120)})`);
+        break;
+      }
+      for (const n of batch) {
+        const pr = data?.[`p${n}`];
+        // A number that is not a pull request (an issue, another repo's PR) is remembered so it is not asked again.
+        const state = pr?.state ?? "NOT_A_PR";
+        save.run(slug, n, state, pr?.mergedAt ?? null, new Date().toISOString());
+        cached.set(n, { number: n, state, merged_at: pr?.mergedAt ?? null });
+      }
     }
   }
   for (const n of numbers) {
     const c = cached.get(n);
-    if (c && c.state !== "NOT_A_PR") out.set(n, { state: c.state, mergedAt: c.merged_at });
+    if (!c) out.set(n, { state: "UNKNOWN" });
+    else if (c.state !== "NOT_A_PR") out.set(n, { state: c.state, mergedAt: c.merged_at });
   }
   return out;
 }
 
 export async function scan(cfg: Config, opts: ScanOptions = {}): Promise<ScanResult> {
-  const log = opts.log ?? (() => {});
   const now = opts.now ?? new Date();
+  const scheduled = Boolean(opts.scheduled);
+  // The schedule exists to keep evidence, and must work with no network and nobody watching.
+  if (scheduled && opts.gh) throw new Error("A scheduled scan stays offline: leave out the pull-request lookup.");
+  const record = (e: Omit<ScanLogEntry, "ts" | "scheduled">) => appendFileSync(scanLogPath(cfg), JSON.stringify({ ts: now.toISOString(), scheduled, ...e }) + "\n");
+  let release: () => void;
+  try {
+    release = takeLock(cfg);
+  } catch (e) {
+    if (!scheduled || !(e instanceof ScanRunning)) throw e;
+    record({ skipped: "another scan was running" });
+    return { projects: [], transcripts: { files: 0, digested: 0, added: 0, kept: 0, gone: 0 }, prompts: 0, tools: 0, skipped: e.message };
+  }
+  const started = performance.now();
+  try {
+    const result = await scanLocked(cfg, opts, now);
+    record({ lookup: Boolean(opts.gh), ms: Math.round(performance.now() - started), transcripts: result.transcripts, notes: result.projects.reduce((n, p) => n + p.notes, 0), findings: result.projects.reduce((n, p) => n + p.findings, 0) });
+    return result;
+  } finally {
+    release();
+  }
+}
+
+async function scanLocked(cfg: Config, opts: ScanOptions, now: Date): Promise<ScanResult> {
+  const log = opts.log ?? (() => {});
   const db = openStore(cfg);
   const projects = (opts.projects?.length ? opts.projects : listProjects(cfg)).filter((p) => isDir(join(projectsDir(cfg), p)));
 
-  let transcripts = { files: 0, digested: 0, kept: 0, gone: 0 };
+  let transcripts = { files: 0, digested: 0, added: 0, kept: 0, gone: 0 };
   if (opts.transcripts !== false) {
     log("Reading transcripts (only new or changed files)…");
     transcripts = await refreshDigests(db, transcriptFiles(cfg, listProjects(cfg)), log);
@@ -220,10 +345,11 @@ export async function scan(cfg: Config, opts: ScanOptions = {}): Promise<ScanRes
     const repo = projectRepo(cfg, project);
 
     let prStates: Map<number, PrState> | undefined;
-    if (opts.gh && repo) {
-      const numbers = [...new Set(notes.flatMap((n) => n.refs.prs))];
-      log(`Looking up ${numbers.length} pull request(s) for ${basename(repo)}…`);
-      prStates = fetchPrStates(db, repo, numbers, log);
+    const numbers = repo ? [...new Set(notes.flatMap((n) => n.refs.prs))] : [];
+    if (repo && numbers.length) {
+      if (opts.gh) log(`Looking up ${numbers.length} pull request(s) for ${basename(repo)}…`);
+      const states = prStatesFor(db, repo, numbers, Boolean(opts.gh), log);
+      if (states.size) prStates = states;
     }
 
     const findings = runChecks({ cfg, project, notes, repo: repo ? buildRepoIndex(repo) : undefined, now, prStates, archived: archivedNotes(cfg, project) });

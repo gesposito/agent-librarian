@@ -25,7 +25,7 @@ What the sources do not say, so that nobody looks for it there:
 | Card | Method | Status |
 | --- | --- | --- |
 | [M01](M01-inventory-by-layer.md) | Inventory knowledge by layer | used, in code |
-| [M02](M02-digest-transcripts-before-they-expire.md) | Digest transcripts before they expire | used, in code |
+| [M02](M02-digest-transcripts-before-they-expire.md) | Digest transcripts before they expire | used, in code; the schedule is new |
 | [M03](M03-provenance-backfill-and-grade.md) | Backfill provenance and grade it | used, in code |
 | [M04](M04-deterministic-staleness-checks.md) | Staleness checks that can be re-run | used, in code |
 | [M05](M05-contradictions-nominate-read-flag.md) | Contradictions: nominate, read, flag | used, in code |
@@ -44,10 +44,17 @@ Each is an OpenSpec change under `openspec/changes/` with its own proposal and t
 | Change | What it adds | Why it is next |
 | --- | --- | --- |
 | `add-write-time-hook` | A hook that runs the draft check whenever a session writes a memory note | M07 only helps when the agent remembers to run it |
-| `add-scheduled-scan` | A scheduled scan, and a warning when the last one is older than the retention period | Transcripts are deleted after 30 days; a missed month loses the evidence |
 | `add-reflection-pass` | An offline pass that turns unsaved lessons and recent sessions into proposed notes | M08 finds candidates; nobody reads them yet |
 | `extend-staleness-sources` | Checks against code symbols and ticket states; reading other harnesses' memory stores | Paths and pull requests are the only ground truth checked so far |
 | `learn-from-verdicts` | Check weights that follow how often a reader agreed with the check | M11 is done by hand today |
+
+## Follow-ups
+
+Evidence that only time can give. Each is added to the card named when it exists.
+
+| After | Do | Card |
+| --- | --- | --- |
+| a month of scheduled scans | say in the first-use paragraph whether a run was ever missed and what the scan log showed | [M02](M02-digest-transcripts-before-they-expire.md) |
 
 ## Adding a method
 
