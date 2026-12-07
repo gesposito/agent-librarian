@@ -139,10 +139,52 @@ describe("audit checks on the fixture", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+  test("a path in a neighbouring repo the note names, a path the note says moved, and the new place of a moved file", async () => {
+    const base = mkdtempSync(join(tmpdir(), "librarian-move-"));
+    const root = join(base, "app");
+    const git = (...args: string[]) => Bun.spawnSync(["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { stdout: "ignore", stderr: "ignore" });
+    try {
+      for (const f of ["src/lib/overlap.ts", "src/lib/old.ts", "src/scripts/report.ts", "src/index.ts"]) {
+        mkdirSync(join(root, f, ".."), { recursive: true });
+        writeFileSync(join(root, f), "1\n");
+      }
+      git("init", "-q");
+      git("add", "-A");
+      git("commit", "-qm", "add");
+      mkdirSync(join(root, "src/core"));
+      git("mv", "src/lib/overlap.ts", "src/core/overlap.ts");
+      git("rm", "-q", "src/lib/old.ts", "src/scripts/report.ts");
+      git("commit", "-qm", "move");
+      // The scripts went to a neighbouring folder, which the note names.
+      mkdirSync(join(base, "tools/src/scripts"), { recursive: true });
+      writeFileSync(join(base, "tools/src/scripts/report.ts"), "1\n");
+      const repo = buildRepoIndex(root);
+      const body = "Scripts live in `../tools` now.\nRun `src/scripts/report.ts` weekly.\nThe matcher is `src/lib/overlap.ts`.\nSeeded under `src/lib/old.ts`, moved to `src/core/` later.\n";
+      const r = classifyPaths(["../tools", "src/scripts/report.ts", "src/lib/overlap.ts", "src/lib/old.ts"], repo, body);
+      expect(r).toMatchObject({ missingCode: ["src/lib/overlap.ts"], missingLocal: [], movedTo: { "src/lib/overlap.ts": "src/core/overlap.ts" } });
+      // Named in plain words, without backticks, counts too.
+      expect(classifyPaths(["src/scripts/report.ts"], repo, "Since the move in ../tools, not here: run `src/scripts/report.ts` weekly.\n").missingCode).toEqual([]);
+      // A note that does not name the other folder is still told the script left.
+      expect(classifyPaths(["src/scripts/report.ts"], repo, "Run `src/scripts/report.ts` weekly.\n")).toMatchObject({ missingCode: ["src/scripts/report.ts"], movedTo: {} });
+
+      // One moved path is a line to correct: the finding says where the file is and does not rank high.
+      const project = "-fixture-moved";
+      const memory = join(fx.claudeHome, "projects", project, "memory");
+      mkdirSync(memory, { recursive: true });
+      writeAged(join(memory, "reference_matcher.md"), "---\nname: matcher\ndescription: Where the matcher is\nmetadata:\n  type: reference\n---\n\nThe matcher is `src/lib/overlap.ts`. Checked 2026-12-01.\n");
+      writeAged(join(memory, "MEMORY.md"), "- [matcher](reference_matcher.md)\n");
+      await api.scan({ ...cfg, projects: { ...cfg.projects, [project]: { repo: root } } }, { projects: [project], now: NOW, transcripts: false });
+      const [f] = api.findingsFor(cfg, { project, check: "stale.missing-path" });
+      expect(f).toMatchObject({ severity: "warn", file: "reference_matcher.md" });
+      expect(f!.detail).toContain("src/lib/overlap.ts (a file of that name is at src/core/overlap.ts)");
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
   test("a removed worktree marks finished work, separately from moved code", () => {
     expect(files("stale.worktree-gone")).toEqual(["project_launch.md"]);
     const r = classifyPaths([".claude/worktrees/launch", "src/here.ts", "/api/v2/users"], { root: fx.repo, topLevel: new Set([".claude", "src"]), ignored: () => new Set(), findWord: () => [] });
-    expect(r).toMatchObject({ checked: 2, goneWorktrees: [".claude/worktrees/launch"], missingCode: [] });
+    expect(r).toMatchObject({ checked: 2, goneWorktrees: [".claude/worktrees/launch"], missingCode: [], movedTo: {} });
   });
   test("old notes that speak in the present tense are flagged, by type-specific age", () => {
     expect(files("stale.volatile-language")).toEqual(["project_launch.md"]);

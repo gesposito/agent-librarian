@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { Config } from "./config.ts";
 import { buildResolver, lastTouched, slug, type Note } from "./memory.ts";
 import { daysBetween, expandHome, isoDay, listDir, tokens } from "./util.ts";
@@ -110,12 +110,14 @@ export type PathReport = {
   goneWorktrees: string[];
   /** Local or ignored files cited as evidence that no longer exist. */
   missingLocal: string[];
+  /** For a path in `missingCode`: where the one tracked file of the same name is now. */
+  movedTo: Record<string, string>;
 };
 
 const WORKTREE = /(?:^|\/)(?:\.claude\/worktrees|\.wt|worktrees)\/[^/]+/;
 
-/** The note already says the path is gone: citing it is deliberate, not drift. */
-const KNOWN_GONE = /\b(?:does(?: not|n't) exist|no longer exists?|never existed|was (?:deleted|removed|dropped)|were (?:deleted|removed)|is gone|are gone|deleted (?:by|in)|removed (?:by|in)|untracked|uncommitted|not (?:committed|tracked)|stray)\b/i;
+/** The note already says the path is gone or elsewhere: citing it is deliberate, not drift. */
+const KNOWN_GONE = /\b(?:does(?: not|n't) exist|no longer exists?|never existed|was (?:deleted|removed|dropped)|were (?:deleted|removed)|is gone|are gone|deleted (?:by|in)|removed (?:by|in)|untracked|uncommitted|not (?:committed|tracked)|stray|moved|renamed|squashed|replaced by|left the repo|formerly|used to (?:be|live|sit))\b/i;
 
 function knownGone(path: string, body: string | undefined): boolean {
   if (!body) return false;
@@ -123,10 +125,52 @@ function knownGone(path: string, body: string | undefined): boolean {
   return lines.length > 0 && lines.every((l) => KNOWN_GONE.test(l));
 }
 
+const isDir = (p: string): boolean => {
+  try {
+    return statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The other repos and folders a note names: `../tools`, `~/code/tools/src/x.ts`. A path the note cites may be
+ * written from there. Each is taken up to the nearest folder with its own history, else as the folder named.
+ */
+function otherRoots(paths: string[], repo: RepoIndex | undefined, body?: string): string[] {
+  const home = expandHome("~");
+  const out = new Set<string>();
+  // A neighbouring repo is often named in plain words, without backticks: "since then in ../tools".
+  const plain = body?.match(/(?<![\w`\/.~])(?:\.\.\/|~\/)[\w.@+-]+(?:\/[\w.@+-]+)*/g) ?? [];
+  for (const raw of [...paths, ...plain]) {
+    if (out.size >= 8) break;
+    let abs: string | undefined;
+    if (raw.startsWith("~/") || /^\/(?:Users|home)\//.test(raw)) abs = expandHome(raw);
+    else if (raw.startsWith("../") && repo) abs = resolve(repo.root, raw);
+    if (!abs || !existsSync(abs)) continue;
+    const named = isDir(abs) ? abs : dirname(abs);
+    let root = named;
+    for (let d = named, i = 0; i < 8 && d !== dirname(d) && d !== home; d = dirname(d), i++) {
+      if (existsSync(join(d, ".git"))) {
+        root = d;
+        break;
+      }
+    }
+    if (root === home || (repo && (root === repo.root || repo.root.startsWith(root + "/")))) continue;
+    out.add(root);
+    if (named !== root) out.add(named);
+  }
+  return [...out];
+}
+
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /** Classify backticked path tokens against the repo. `body` is the note text, to see how a path is spoken of. */
 export function classifyPaths(paths: string[], repo: RepoIndex | undefined, body?: string): PathReport {
-  const out: PathReport = { checked: 0, missingCode: [], goneWorktrees: [], missingLocal: [] };
+  const out: PathReport = { checked: 0, missingCode: [], goneWorktrees: [], missingLocal: [], movedTo: {} };
   const undecided: string[] = [];
+  let roots: string[] | undefined;
+  const elsewhere = (rel: string): boolean => (roots ??= otherRoots(paths, repo, body)).some((r) => existsSync(join(r, rel)));
   for (const raw of paths) {
     if (/[*<>{}$…]|\.\.\./.test(raw)) continue;
     if (raw.startsWith("~/") || raw.startsWith("/")) {
@@ -148,6 +192,8 @@ export function classifyPaths(paths: string[], repo: RepoIndex | undefined, body
     // A note inside a module often writes paths from that module's folder, not from the repo root.
     else if (repo.tracked && (repo.tracked.includes(`/${rel}\n`) || repo.tracked.includes(`/${rel}/`) || repo.tracked.includes(`/${rel}.`))) continue;
     else if (knownGone(raw, body)) continue;
+    // The note names another repo or folder, and the path is there.
+    else if (elsewhere(rel)) continue;
     else undecided.push(rel);
   }
   const ignored = repo ? repo.ignored(undecided) : new Set<string>();
@@ -156,6 +202,14 @@ export function classifyPaths(paths: string[], repo: RepoIndex | undefined, body
   // Without history (not a git repo) every unresolved path is taken as code.
   const tracked = repo?.everTracked ? repo.everTracked(candidates) : new Set(candidates);
   for (const rel of undecided) (local(rel) || !tracked.has(rel) ? out.missingLocal : out.missingCode).push(rel);
+  // A file that left its place and whose name one tracked file still has was most likely moved there.
+  if (repo?.tracked) {
+    for (const rel of out.missingCode) {
+      const base = rel.split("/").pop()!;
+      const now = [...new Set([...repo.tracked.matchAll(new RegExp(`\\n((?:[^\\n]*/)?${escapeRe(base)})(?=\\n)`, "g"))].map((m) => m[1]!))];
+      if (now.length === 1) out.movedTo[rel] = now[0]!;
+    }
+  }
   return out;
 }
 
@@ -490,7 +544,10 @@ export function runChecks(input: CheckInput): Finding[] {
     const paths = classifyPaths(n.refs.paths, repo, n.body);
     if (paths.missingCode.length) {
       const m = paths.missingCode;
-      add(n, "stale.missing-path", m.length >= 2 || m.length === paths.checked ? "high" : "warn", `${m.length} of ${paths.checked} referenced path(s) were in the repo once and are gone now: ${m.slice(0, 4).join(", ")}`, { data: { missing: m, checked: paths.checked } });
+      // A path with a known new place is a line to correct, not a sign that the note's subject is gone.
+      const lost = m.filter((p) => !paths.movedTo[p]);
+      const named = m.slice(0, 4).map((p) => (paths.movedTo[p] ? `${p} (a file of that name is at ${paths.movedTo[p]})` : p));
+      add(n, "stale.missing-path", lost.length >= 2 || (lost.length > 0 && m.length === paths.checked) ? "high" : "warn", `${m.length} of ${paths.checked} referenced path(s) were in the repo once and are gone now: ${named.join(", ")}`, { data: { missing: m, checked: paths.checked, movedTo: paths.movedTo } });
     }
     if (paths.goneWorktrees.length) {
       add(n, "stale.worktree-gone", "warn", `${paths.goneWorktrees.length} worktree(s) it points at have been removed, so that work is over: ${paths.goneWorktrees.slice(0, 3).join(", ")}`, { data: { gone: paths.goneWorktrees } });

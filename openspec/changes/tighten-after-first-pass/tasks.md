@@ -7,10 +7,10 @@
 
 ## 2. Path check
 
-- [ ] 2.1 Resolve an unresolved path against the other repos and folders the note names
-- [ ] 2.2 Leave out a path when every line citing it says it moved, was renamed or left the repo
-- [ ] 2.3 For a path that left: say where a file of the same name is tracked now, and rank the finding lower when every missing path has such a place
-- [ ] 2.4 Tests; `docs/concepts.md`, `methods/M04`
+- [x] 2.1 Resolve an unresolved path against the other repos and folders the note names
+- [x] 2.2 Leave out a path when every line citing it says it moved, was renamed or left the repo
+- [x] 2.3 For a path that left: say where a file of the same name is tracked now, and rank the finding lower when every missing path has such a place
+- [x] 2.4 Tests; `docs/concepts.md`, `methods/M04`
 
 ## 3. False alarms in a verdict
 

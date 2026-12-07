@@ -51,13 +51,15 @@ A finding is a suspicion with its evidence. Checks never change a file. Severity
 
 | Finding | It means | What to do |
 | --- | --- | --- |
-| `stale.missing-path` | The note cites code that git once tracked and that no longer exists. | Check the claim against the code as it is now. |
+| `stale.missing-path` | The note cites code that git once tracked and that no longer exists. When one tracked file still has the name, the finding says where it is. | Check the claim against the code as it is now. A path with a new place is a line to correct. |
 | `stale.worktree-gone` | The note points at a worktree that has been removed. | The work is probably over. See if the note is still needed. |
 | `stale.missing-evidence` | A local or ignored file the note cites is gone. | The claim may still hold, but it can no longer be checked from that file. |
 | `stale.work-landed` | Every pull request a project note references is merged or closed. | Read it: usually a few lessons are worth keeping and the rest is history. |
 | `stale.pr-state` | The note speaks of open work, and its pull requests are closed. | Update the wording or the note. |
 | `stale.age` | Untouched past the review age for its type (project 45 days, reference 180, feedback 365). | Read it again. |
 | `stale.volatile-language` | An old note still says "in progress", "pending", "next step". | The state it describes has probably passed. |
+
+A path is not reported when it exists under another repo or folder the note names (`../tools`, `~/code/tools`), or when every line citing it says it was deleted, moved or renamed. A note about tools that moved to a neighbouring repo is right to cite them.
 
 Four more staleness checks are on trial (see [Checks on trial](#checks-on-trial)):
 
