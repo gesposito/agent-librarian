@@ -24,5 +24,6 @@
 - A link from the draft to a note says the writer knows that note, not that the two collide. Read against real notes, a link alone would have turned the advice on for many writes that needed none. A linked note is listed, and decides nothing.
 - The harness delivers a hook's context with the result of the tool call. The advice therefore arrives after the note is written, and asks the agent to fold it into the older one. Advice before the write would need a hook that blocks, which this kit rules out.
 - The hook reads the index, so it is as current as the last scan.
+- The hook is tied to the file tools. A note written by a shell command passes it unseen, and is seen only afterwards, by the digest of that session ([M02](M02-digest-transcripts-before-they-expire.md)).
 
 **Code.** `src/api.ts` (`checkDraft`), `src/hook.ts`, `bin/hook-memory-write.ts`, `src/mcp.ts`

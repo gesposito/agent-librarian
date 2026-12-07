@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Transcripts are reduced to digests
-The system SHALL reduce each session transcript, including subagent transcripts, to a digest holding: session id, first and last timestamp, title, working directory, per-tool call and error counts with the last time of use, memory writes, and the opening characters of each user prompt. A shell command SHALL count as a memory write only when it names a note in a memory folder as the target of a write form: a redirection, a copy or move, an in-place edit, or a file opened for writing in an inline script.
+The system SHALL reduce each session transcript, including subagent transcripts, to a digest holding: session id, first and last timestamp, title, working directory, per-tool call and error counts with the last time of use, memory writes, and the opening characters of each user prompt. A shell command SHALL count as a memory write only when it names a note in a memory folder as the target of a write form: a redirection, a copy or move, an in-place edit, or a file opened for writing in an inline script. A transcript whose digest was made by an older version of the reduction SHALL be digested again while it is on disk.
 
 #### Scenario: Tool calls and failures
 - **WHEN** a transcript contains a shell call whose result is marked as an error
@@ -22,6 +22,10 @@ The system SHALL reduce each session transcript, including subagent transcripts,
 #### Scenario: A shell command that reads a note
 - **WHEN** a transcript contains a shell command that prints or searches a note in a memory folder
 - **THEN** the digest records no memory write for it
+
+#### Scenario: A digest made before shell writes were seen
+- **WHEN** a scan finds an unchanged transcript whose digest was made by an older version of the reduction
+- **THEN** the transcript is digested again, and a digest whose transcript is gone is left as it is
 
 ### Requirement: A scan can run on a schedule
 The system SHALL print a schedule entry for the machine that runs an incremental scan once a day, and SHALL NOT install it. A scheduled scan SHALL make no network call and SHALL NOT run while another scan is running. The entry SHALL name the runtime by a path without a version number when such a path leads to the same file.

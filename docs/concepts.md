@@ -19,6 +19,8 @@ Knowledge on a working machine sits in six places. `librarian sources` lists the
 
 A digest never holds tool output or command arguments.
 
+A note counts as written when a file tool wrote it, or when a shell command names it as the target of a write: a redirection, a copy or move, an edit in place, or a file opened for writing in an inline script. That second rule is a guess that errs toward silence. A note a script writes through its own variable is not seen, and a command that only reads a note never counts. When the reduction learns to see more, a transcript still on disk is read again on the next scan; a session whose transcript is gone keeps the digest it has.
+
 Sessions can keep working while a scan runs. A project's notes are replaced in the index in one step, after its checks have finished, so `recall` and the write-time hook answer from the last scan until the new one is in.
 
 A scan run by hand is a scan that gets forgotten. `librarian schedule` prints an entry for the machine's own scheduler that runs one every day, offline. `status` and `doctor` warn when the last scan is older than half the retention period, and say how many transcripts have no digest yet and when the oldest of them is due to be deleted.

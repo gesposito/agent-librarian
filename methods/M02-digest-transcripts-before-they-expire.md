@@ -20,6 +20,7 @@
 **Pitfalls.**
 - Parse only the lines you need. A transcript line holding a large tool result is megabytes; test for the record type as a substring before parsing JSON.
 - A subagent's calls are in their own files. Without them, tool usage is undercounted.
+- Notes are not only written with the file tools. A session that saves a note with a heredoc or a short script is as common, and the first version saw none of them: such a session looked as if it had saved nothing. A shell command now counts when it names the note as the target of a write. Give the digest a version, so that a better reduction is applied to every transcript still on disk.
 - Raising the retention period is a harness setting and the owner's choice. Until then, the scan interval must be shorter than the retention period.
 - A scheduled scan must not need the network. Anything it would have looked up has to be remembered from the last manual lookup, or the reading list changes with the way the scan was started.
 - The schedule entry holds absolute paths. It stops working when the runtime or the kit moves, and it fails silently: that is what the late-scan warning is for.

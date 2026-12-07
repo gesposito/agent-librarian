@@ -147,6 +147,9 @@ Two copies with different text are visible to one session: a project copy and a 
 **The agent never mentions the hook's advice.**
 The hook says nothing when the check is clear. Look at `hook.jsonl` in the data folder: a line per memory write means it runs. No lines: check that the entries are in the `hooks` object of the harness settings, that the paths in `command` exist, and that the `if` pattern matches where your memory folders are. Starting the harness with its debug option shows which hooks matched.
 
+**A note was written and `hook.jsonl` has no line for it.**
+The hook runs for the harness's file tools. A note written by a shell command (a heredoc, a script) does not pass it. The next scan still records the write in the session's digest, when the command names the note as the target of a write.
+
 **The hook says "this machine has no index yet".**
 Run `librarian scan`.
 

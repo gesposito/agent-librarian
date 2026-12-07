@@ -20,9 +20,9 @@
 
 ## 4. Shell writes to memory
 
-- [ ] 4.1 Recognise a shell command that names a file in a memory folder together with a write form
-- [ ] 4.2 Record it in the digest as a memory write with the operation `Bash`
-- [ ] 4.3 Tests, among them commands that only read; `docs/concepts.md`, `methods/M02`, `methods/M07`
+- [x] 4.1 Recognise a shell command that names a file in a memory folder together with a write form
+- [x] 4.2 Record it in the digest as a memory write with the operation `Bash`; version the digest so transcripts still on disk are read again
+- [x] 4.3 Tests, among them commands that only read; `docs/concepts.md`, `methods/M02`, `methods/M07`
 
 ## 5. Reflection and provenance
 

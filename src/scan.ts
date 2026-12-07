@@ -8,7 +8,7 @@ import { buildResolver, lastTouched, loadNotes, type Note } from "./memory.ts";
 import { buildProvenance, type PromptRow, type WriteRec } from "./provenance.ts";
 import { allDigests, openStore, setMeta, type Store } from "./store.ts";
 import { otherStores } from "./stores.ts";
-import { classifyPrompt, digestTranscript, type Digest } from "./transcripts.ts";
+import { classifyPrompt, DIGEST_VERSION, digestTranscript, type Digest } from "./transcripts.ts";
 import { isDir, listDir } from "./util.ts";
 
 export type ScanOptions = {
@@ -147,7 +147,7 @@ export function transcriptFiles(cfg: Config, projects: string[]): TranscriptFile
 }
 
 async function refreshDigests(db: Store, files: TranscriptFile[], log: (m: string) => void) {
-  const known = new Map((db.query("SELECT path, size, mtime FROM digests").all() as any[]).map((r) => [r.path as string, r]));
+  const known = new Map((db.query("SELECT path, size, mtime, json_extract(json, '$.v') v FROM digests").all() as any[]).map((r) => [r.path as string, r]));
   const upsert = db.prepare(
     "INSERT INTO digests(path, project, session, agent, size, mtime, first_ts, last_ts, json, present) VALUES (?,?,?,?,?,?,?,?,?,1) ON CONFLICT(path) DO UPDATE SET size=excluded.size, mtime=excluded.mtime, first_ts=excluded.first_ts, last_ts=excluded.last_ts, json=excluded.json, present=1",
   );
@@ -160,7 +160,8 @@ async function refreshDigests(db: Store, files: TranscriptFile[], log: (m: strin
       continue;
     }
     const prev = known.get(f.path);
-    if (!prev || prev.size !== st.size || prev.mtime !== Math.floor(st.mtimeMs)) todo.push({ ...f, size: st.size, mtime: Math.floor(st.mtimeMs) });
+    // Unchanged files are skipped, unless their digest was made by an older reduction that saw less.
+    if (!prev || prev.size !== st.size || prev.mtime !== Math.floor(st.mtimeMs) || (prev.v ?? 1) < DIGEST_VERSION) todo.push({ ...f, size: st.size, mtime: Math.floor(st.mtimeMs) });
   }
   let done = 0;
   let bytes = 0;

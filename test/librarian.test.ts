@@ -15,7 +15,7 @@ process.env.AGENT_LIBRARIAN_CONFIG = fx.configPath;
 const api = await import("../src/api.ts");
 const { parseFrontmatter } = await import("../src/frontmatter.ts");
 const { extractRefs, extractLinks } = await import("../src/memory.ts");
-const { cliHeads, toolKeys } = await import("../src/transcripts.ts");
+const { cliHeads, DIGEST_VERSION, digestTranscript, shellMemoryWrites, toolKeys } = await import("../src/transcripts.ts");
 const { removeIndexEntries, readFlags, readLedger, withDescription, archivedNotes, effectiveWeights } = await import("../src/librarian.ts");
 const { buildRepoIndex, checkCodeRefs, classifyPaths, extractCodeRefs, listedOptions, ON_TRIAL, quotedOptions, similarPairs } = await import("../src/checks.ts");
 const { intentOf } = await import("../src/catalog.ts");
@@ -83,6 +83,49 @@ describe("transcript reduction", () => {
     expect(toolKeys("mcp__tracker__get_issue", {})).toEqual(["mcp:tracker", "mcp:tracker/get_issue"]);
     expect(toolKeys("Skill", { skill: "unit-testing" })).toEqual(["tool:Skill", "skill:unit-testing"]);
     expect(toolKeys("Agent", { subagent_type: "Explore" })).toEqual(["tool:Agent", "agent:Explore"]);
+  });
+  test("a shell command counts as a memory write only when it names a note as the target of a write", () => {
+    const M = "/home/u/.claude/projects/-repo/memory";
+    const written = (command: string) => shellMemoryWrites(command).map((w) => `${w.memProject}/${w.file}`);
+    // A heredoc, an append, a copy, an edit in place, a write call in an inline script.
+    expect(written(`cat > ${M}/reference_a.md <<'EOF'\nbody\nEOF`)).toEqual(["-repo/reference_a.md"]);
+    expect(written(`echo "- [a](reference_a.md)" >> ~/.claude/projects/-repo/memory/MEMORY.md`)).toEqual(["-repo/MEMORY.md"]);
+    expect(written(`cp /tmp/draft.md "${M}/reference_c.md"`)).toEqual(["-repo/reference_c.md"]);
+    expect(written(`sed -i '' 's/old/new/' ${M}/reference_d.md`)).toEqual(["-repo/reference_d.md"]);
+    expect(written(`bun -e 'require("fs").writeFileSync("${M}/reference_f.md", "x")'`)).toEqual(["-repo/reference_f.md"]);
+    // A bare file name after `cd` into the folder, and a shell variable set to it.
+    expect(written(`cd ${M} && python3 - <<'EOF'\nopen("reference_b.md","w").write(new)\nEOF`)).toEqual(["-repo/reference_b.md"]);
+    expect(written(`M=${M}; cat > "$M/reference_h.md" <<'EOF'\nbody\nEOF\nmv "$M/x.tmp" "\${M}/MEMORY.md"`)).toEqual(["-repo/reference_h.md", "-repo/MEMORY.md"]);
+    // Reading a note, copying it away, writing somewhere else: none of these is a write to memory.
+    for (const read of [
+      `cat ${M}/reference_a.md`,
+      `grep -n retry ${M}/*.md | head -5 > /tmp/out.txt`,
+      `cd ${M} && grep -n -i paste MEMORY.md 2>/dev/null; wc -c reference_a.md`,
+      `cp ${M}/reference_a.md /tmp/backup.md`,
+      `sed -n 1,10p ${M}/reference_a.md`,
+      `cd ${M} && ls -la > /tmp/listing.md`,
+      `python3 -c 'print(open("${M}/reference_a.md").read())'`,
+      `M=${M}; cat "$M/reference_h.md" > /tmp/copy.md; N=/tmp; echo x > "$N/reference_i.md"`,
+    ]) expect(written(read)).toEqual([]);
+    // A note named only inside the script's own variable is not seen: the guess errs toward silence.
+    expect(written(`cd ${M} && python3 - <<'EOF'\np="reference_g.md"; open(p,"w").write(s)\nEOF`)).toEqual([]);
+  });
+  test("a note written through the shell is in the digest, with the shell as the operation", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "librarian-shell-"));
+    try {
+      const call = (id: string, command: string, min: number) => ({ type: "assistant", timestamp: `2026-12-03T10:0${min}:00.000Z`, sessionId: "s", message: { role: "assistant", content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } });
+      const lines = [
+        { type: "user", timestamp: "2026-12-03T10:00:00.000Z", sessionId: "s", message: { role: "user", content: "save that" } },
+        call("t1", "cat /home/u/.claude/projects/-repo/memory/reference_a.md", 1),
+        call("t2", "cat > /home/u/.claude/projects/-repo/memory/reference_a.md <<'EOF'\nbody\nEOF", 2),
+      ];
+      writeFileSync(join(dir, "s.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+      const d = await digestTranscript(join(dir, "s.jsonl"), "s");
+      expect(d.v).toBe(DIGEST_VERSION);
+      expect(d.memoryWrites).toEqual([{ memProject: "-repo", file: "reference_a.md", ts: "2026-12-03T10:02:00.000Z", op: "Bash" }]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -677,6 +720,17 @@ describe("scans keep the evidence", () => {
     const log = api.readScanLog(cfg).slice(-2);
     expect(log.map((e) => [e.scheduled, e.transcripts!.added, e.transcripts!.gone])).toEqual([[false, 1, 0], [false, 0, 1]]);
     expect(log[1]!.ts).toBe(NOW.toISOString());
+  });
+
+  test("a digest made by an older reduction is rebuilt while its transcript is still on disk", async () => {
+    const db = openStore(cfg);
+    db.run("UPDATE digests SET json = json_remove(json, '$.v')");
+    db.close();
+    const res = await api.scan(cfg, { now: NOW });
+    // Every transcript on disk is read again; the one that was deleted keeps the digest it has.
+    expect(res.transcripts.digested).toBe(res.transcripts.files);
+    expect(res.transcripts.added).toBe(0);
+    expect((await api.scan(cfg, { now: NOW })).transcripts.digested).toBe(0);
   });
 
   test("a late scan warns and says how long the oldest undigested transcript has left", () => {

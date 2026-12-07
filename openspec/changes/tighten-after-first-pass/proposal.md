@@ -32,5 +32,5 @@ None.
 
 - `src/api.ts` (`checkDraft`), `src/checks.ts` (`classifyPaths`), `src/librarian.ts` (decisions, precision, flags), `src/transcripts.ts`, `src/reflect.ts`, `src/provenance.ts`, `src/scan.ts`, `src/schedule.ts`, `src/hook.ts`, `src/cli.ts`.
 - `DraftCheck.related[]` gains `focus`. A decision gains `falseAlarms`. A digest's memory writes gain the operation `Bash`.
-- Digests already stored are not rebuilt: a shell write in a session digested earlier stays unseen.
+- Digests gain a version. A transcript still on disk is digested again once; a session whose transcript is gone keeps the digest it has, and a shell write in it stays unseen.
 - Thresholds of the reflection pass and the remaining checks are left as they are: one pass is too small a sample to move them.
