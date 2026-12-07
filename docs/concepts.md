@@ -19,6 +19,8 @@ Knowledge on a working machine sits in six places. `librarian sources` lists the
 
 A digest never holds tool output or command arguments.
 
+Sessions can keep working while a scan runs. A project's notes are replaced in the index in one step, after its checks have finished, so `recall` and the write-time hook answer from the last scan until the new one is in.
+
 A scan run by hand is a scan that gets forgotten. `librarian schedule` prints an entry for the machine's own scheduler that runs one every day, offline. `status` and `doctor` warn when the last scan is older than half the retention period, and say how many transcripts have no digest yet and when the oldest of them is due to be deleted.
 
 ## Provenance and grades

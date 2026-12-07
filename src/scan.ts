@@ -201,8 +201,6 @@ async function refreshDigests(db: Store, files: TranscriptFile[], log: (m: strin
 }
 
 function rebuildPrompts(db: Store, cfg: Config, digests: Digest[]): number {
-  db.run("DELETE FROM prompts");
-  db.run("DELETE FROM prompts_fts");
   const ins = db.prepare("INSERT INTO prompts(session, project_path, ts, text, correction, durable) VALUES (?,?,?,?,?,?)");
   const fts = db.prepare("INSERT INTO prompts_fts(session, project_path, ts, text) VALUES (?,?,?,?)");
   let n = 0;
@@ -214,7 +212,10 @@ function rebuildPrompts(db: Store, cfg: Config, digests: Digest[]): number {
     n++;
   };
   const history = join(cfg.claudeHome, "history.jsonl");
+  // Emptied and refilled in one step: a session that searches during a scan sees the old rows or the new ones.
   db.transaction(() => {
+    db.run("DELETE FROM prompts");
+    db.run("DELETE FROM prompts_fts");
     if (existsSync(history)) {
       // The prompt history outlives transcripts, so it is the longer record of what was asked and when.
       for (const line of readFileSync(history, "utf8").split("\n")) {
@@ -451,11 +452,19 @@ async function scanLocked(cfg: Config, opts: ScanOptions, now: Date): Promise<Sc
   if (opts.tickets) log(`Looking up ${ticketIds.length} ticket(s)…`);
   const ticketStates = ticketIds.length ? ticketStatesFor(db, cfg, ticketIds, Boolean(opts.tickets), log) : new Map<string, TicketState>();
   if (opts.tickets) setMeta(db, "ticketsLookedUp", now.toISOString());
-  for (const { project, notes } of loaded) {
+  // A project's rows are replaced in one transaction, after its checks have run. Sessions keep working
+  // during a scan: the write-time hook and recall must see the notes of the last scan until the new
+  // ones are in, never an empty project.
+  const clear = (project: string) => {
     db.run("DELETE FROM notes WHERE project = ?", [project]);
     db.run("DELETE FROM notes_fts WHERE project = ?", [project]);
     db.run("DELETE FROM findings WHERE project = ?", [project]);
-    if (!notes.length) continue;
+  };
+  for (const { project, notes } of loaded) {
+    if (!notes.length) {
+      db.transaction(() => clear(project))();
+      continue;
+    }
     const repo = projectRepo(cfg, project);
 
     let prStates: Map<number, PrState> | undefined;
@@ -502,6 +511,7 @@ async function scanLocked(cfg: Config, opts: ScanOptions, now: Date): Promise<Sc
     for (const e of readLedger(cfg)) if (e.event === "decide" && e.project === project) decidedAt.set(e.file, e.ts);
 
     db.transaction(() => {
+      clear(project);
       for (const n of notes) {
         const prov = buildProvenance(n, src, now);
         const mine = byFile.get(n.file) ?? [];

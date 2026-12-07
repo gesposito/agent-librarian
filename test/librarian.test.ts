@@ -707,6 +707,34 @@ describe("scans keep the evidence", () => {
   });
 });
 
+describe("sessions keep working during a scan", () => {
+  test("while a project is being rebuilt, a reader still sees the notes of the last scan", async () => {
+    const before = api.status(cfg, NOW).projects.find((p) => p.project === PROJECT)!.notes;
+    expect(before).toBeGreaterThan(5);
+    const seen: Array<{ notes: number; searchable: number; findings: number }> = [];
+    // The fixture's repo has no remote, so asking for the lookup calls nothing; its log line comes
+    // after the project's notes were read and before its new rows are written.
+    await api.scan(cfg, {
+      projects: [PROJECT],
+      transcripts: false,
+      gh: true,
+      now: NOW,
+      log: (m) => {
+        if (!m.startsWith("Looking up")) return;
+        const reader = openStore(cfg, { readonly: true });
+        const count = (table: string) => (reader.query(`SELECT COUNT(*) n FROM ${table} WHERE project = ?`).get(PROJECT) as { n: number }).n;
+        seen.push({ notes: (reader.query("SELECT COUNT(*) n FROM notes WHERE project = ? AND kind = 'note'").get(PROJECT) as { n: number }).n, searchable: count("notes_fts"), findings: count("findings") });
+        reader.close();
+      },
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.notes).toBe(before);
+    expect(seen[0]!.searchable).toBe(before);
+    expect(seen[0]!.findings).toBeGreaterThan(0);
+    await api.scan(cfg, { projects: [PROJECT], transcripts: false, now: NOW });
+  });
+});
+
 describe("the reflection pass proposes and never writes", () => {
   const RULE = "no, never retry the importer more than once";
   const transcript = (name: string) => join(fx.claudeHome, "projects", PROJECT, `${name}.jsonl`);
