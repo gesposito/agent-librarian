@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 import type { Config } from "./config.ts";
+import { stableRuntime } from "./util.ts";
 
 /** The name the schedule entry is registered under. One per machine and user. */
 export const SCHEDULE_LABEL = "agent-librarian.scan";
@@ -22,6 +23,8 @@ export type Schedule = {
   entry: string;
   /** Where the scheduled scan's own output goes. */
   log: string;
+  /** The runtime's path names a version and no lasting path leads to the same file: the entry stops working when that version is removed. */
+  runtimePinned: boolean;
   install: string[];
   remove: string[];
 };
@@ -46,7 +49,8 @@ export function scheduleEntry(cfg: Config, opts: ScheduleOptions = {}): Schedule
   const m = (opts.at ?? "12:30").match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
   if (!m) throw new Error(`Cannot read the time "${opts.at}". Give it as HH:MM, for example 12:30.`);
   const [hour, minute] = [Number(m[1]), Number(m[2])];
-  const bun = opts.bun ?? process.execPath;
+  const runtime = opts.bun ? { path: opts.bun, pinned: false } : stableRuntime();
+  const bun = runtime.path;
   const cli = opts.cli ?? join(import.meta.dir, "cli.ts");
   const format = opts.format ?? ((opts.platform ?? process.platform) === "darwin" ? "launchd" : "cron");
   if (format !== "launchd" && format !== "cron") throw new Error(`Unknown schedule format "${format}". Use launchd or cron.`);
@@ -62,6 +66,7 @@ export function scheduleEntry(cfg: Config, opts: ScheduleOptions = {}): Schedule
       format,
       entry: line,
       log,
+      runtimePinned: runtime.pinned,
       install: ["(crontab -l 2>/dev/null; librarian schedule --print --format cron) | crontab -"],
       remove: ["crontab -e    # and delete the line that ends in `scan --scheduled …`"],
     };
@@ -101,6 +106,7 @@ ${Object.entries(env).map(([k, v]) => `    <key>${xml(k)}</key>\n    <string>${x
     format,
     entry,
     log,
+    runtimePinned: runtime.pinned,
     install: [`librarian schedule --print > ${plist}`, `launchctl bootstrap gui/$(id -u) ${plist}`, `launchctl kickstart gui/$(id -u)/${SCHEDULE_LABEL}    # optional: run it once now`],
     remove: [`launchctl bootout gui/$(id -u)/${SCHEDULE_LABEL}`, `rm ${plist}`],
   };

@@ -97,6 +97,8 @@ librarian schedule [--print] [--at HH:MM] [--format launchd|cron]
 
 The entry runs `librarian scan --scheduled` with the full paths of Bun and of the kit, the folders on your `PATH` at the moment you print it (the scan calls `git`), and any `AGENT_LIBRARIAN_*` variable that is set.
 
+A version manager keeps Bun in a folder named after its version, and removes that folder on an upgrade. When Bun runs from such a folder, the entry names it by a path that has no version number and leads to the same file: a link named `latest` or `current` beside the version's folder, or the `bun` on your `PATH`. When no such path exists the entry keeps the version's path, and the command says that the entry stops working when that version is removed.
+
 ```
 $ librarian schedule
 This launchd agent runs `librarian scan --scheduled` once a day. …
@@ -117,7 +119,7 @@ With `--format cron` the entry is one crontab line, and the install line is `(cr
 
 A launchd agent that was due while the machine slept runs when it wakes. A cron job that was due while the machine was off or asleep is skipped until the next day.
 
-The scheduled scan writes one line per run to `scan-schedule.log` in the data folder. `librarian doctor` shows when a scheduled scan last ran. If you move the kit or Bun to another path, print and install the entry again.
+The scheduled scan writes one line per run to `scan-schedule.log` in the data folder. `librarian doctor` shows when a scheduled scan last ran. If you move the kit or Bun to another path, print and install the entry again. The same holds after an upgrade of Bun when the command said the path names a version.
 
 ### status
 

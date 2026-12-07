@@ -42,7 +42,7 @@ if (check.verdict !== "clear") console.log(check.advice);
 | `scanHealth(cfg)` | `ScanHealth`: age of the last scan, the retention period, transcripts with no digest yet, the day the oldest is due to be deleted, and a `warning` when the scan is late. Works without an index. |
 | `retentionDays(cfg)` | How many days the harness keeps a transcript. |
 | `readScanLog(cfg)` | `ScanLogEntry[]`: one entry per scan, oldest first. |
-| `scheduleEntry(cfg, { at?, format? })` | `Schedule`: the launchd agent or crontab line that runs a daily offline scan, with the commands to install and remove it. Installs nothing. |
+| `scheduleEntry(cfg, { at?, format? })` | `Schedule`: the launchd agent or crontab line that runs a daily offline scan, with the commands to install and remove it. Installs nothing. `runtimePinned` is true when the entry had to name the runtime by a path that holds a version number. |
 | `queue(cfg, { project?, top?, action?, check?, minScore? })` | `QueueItem[]`: the reading list with findings. `check` keeps only notes a check names, whatever their score. |
 | `noteInfo(cfg, ref, { project? })` | `NoteInfo` or `undefined`: one note with body, provenance, findings, flags, decisions. |
 | `recall(cfg, query, { project?, k? })` | `RecallHit[]`: `file`, `name`, `description`, `type`, `snippet`, `ageDays`, `grade`, `cautions`. A hit held by another harness comes last and has `source` (the store's name), `project` `store:<name>` and grade `-`. |

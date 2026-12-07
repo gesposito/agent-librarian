@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeFixture, NOW, PROJECT, type Fixture } from "./fixture.ts";
@@ -23,6 +23,7 @@ const { resolveProjectPath } = await import("../src/config.ts");
 const { inventory } = await import("../src/sources.ts");
 const { openStore } = await import("../src/store.ts");
 const { precisionTable, writeReports } = await import("../src/report.ts");
+const { stableRuntime } = await import("../src/util.ts");
 
 const cfg = api.loadConfig();
 const findings = (check: string) => api.findingsFor(cfg, { project: PROJECT, check });
@@ -832,6 +833,48 @@ describe("scans keep the evidence", () => {
     expect(cron.format).toBe("cron");
     expect(cron.entry).toBe(`5 7 * * * PATH=/usr/bin:/bin AGENT_LIBRARIAN_DATA=${fx.dataDir} /opt/bun/bin/bun run /kit/src/cli.ts scan --scheduled >> ${fx.dataDir}/scan-schedule.log 2>&1`);
     expect(() => api.scheduleEntry(cfg, { at: "25:00" })).toThrow("Cannot read the time");
+    // A runtime path given by the caller is taken as it is.
+    expect(mac.runtimePinned).toBe(false);
+  });
+
+  test("the runtime is named by a path without a version number when one leads to the same file", () => {
+    const root = mkdtempSync(join(tmpdir(), "librarian-runtime-"));
+    const make = (path: string) => {
+      mkdirSync(join(path, ".."), { recursive: true });
+      writeFileSync(path, "#!/bin/sh\n");
+      return path;
+    };
+    try {
+      // A version manager's layout: one folder per version, and a link beside them that follows the newest.
+      const pinned = make(join(root, "installs/rt/1.4.5/bin/rt"));
+      expect(stableRuntime(pinned, null)).toEqual({ path: pinned, pinned: true });
+      symlinkSync(join(root, "installs/rt/1.4.5"), join(root, "installs/rt/latest"));
+      expect(stableRuntime(pinned, null)).toEqual({ path: join(root, "installs/rt/latest/bin/rt"), pinned: false });
+
+      // A link that leads to another version is not the same file.
+      const older = make(join(root, "installs/rt/1.3.0/bin/rt"));
+      expect(stableRuntime(older, null)).toEqual({ path: older, pinned: true });
+
+      // A package manager's layout: the versioned file, and a link to it in a folder on the PATH.
+      const cellar = make(join(root, "cellar/rt/v2.0.1-beta.3/bin/rt"));
+      mkdirSync(join(root, "bin"));
+      symlinkSync(cellar, join(root, "bin/rt"));
+      expect(stableRuntime(cellar, join(root, "bin/rt"))).toEqual({ path: join(root, "bin/rt"), pinned: false });
+      expect(stableRuntime(cellar, older)).toEqual({ path: cellar, pinned: true });
+      expect(stableRuntime(cellar, join(root, "bin/missing"))).toEqual({ path: cellar, pinned: true });
+
+      // A path with no version in it is already stable, whether or not the file exists.
+      expect(stableRuntime(join(root, "bin/rt"), null)).toEqual({ path: join(root, "bin/rt"), pinned: false });
+      expect(stableRuntime("/opt/rt/bin/rt", null)).toEqual({ path: "/opt/rt/bin/rt", pinned: false });
+
+      // The entry and the hook say which of the two they got.
+      const sched = api.scheduleEntry(cfg, { cli: "/kit/src/cli.ts", platform: "linux", env: { PATH: "/usr/bin" } });
+      expect(sched.runtimePinned).toBe(stableRuntime().pinned);
+      expect(sched.entry).toContain(`${stableRuntime().path} run /kit/src/cli.ts scan --scheduled`);
+      expect(api.hookConfig(cfg, { kit: "/kit" }).PreToolUse[0]!.hooks[0]!.command).toBe(`${stableRuntime().path} run /kit/bin/hook-memory-write.ts`);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

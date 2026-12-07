@@ -23,6 +23,6 @@
 - Notes are not only written with the file tools. A session that saves a note with a heredoc or a short script is as common, and the first version saw none of them: such a session looked as if it had saved nothing. A shell command now counts when it names the note as the target of a write. Give the digest a version, so that a better reduction is applied to every transcript still on disk.
 - Raising the retention period is a harness setting and the owner's choice. Until then, the scan interval must be shorter than the retention period.
 - A scheduled scan must not need the network. Anything it would have looked up has to be remembered from the last manual lookup, or the reading list changes with the way the scan was started.
-- The schedule entry holds absolute paths. It stops working when the runtime or the kit moves, and it fails silently: that is what the late-scan warning is for.
+- The schedule entry holds absolute paths. It stops working when the runtime or the kit moves, and it fails silently: that is what the late-scan warning is for. A runtime kept in a folder named after its version moves on every upgrade, so name it by a path without a version number when one leads to the same file, and say so when none does.
 
 **Code.** `src/transcripts.ts`, `src/scan.ts`, `src/schedule.ts`, `src/store.ts`

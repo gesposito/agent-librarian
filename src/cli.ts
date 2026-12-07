@@ -6,7 +6,7 @@ import { configPath, loadConfig, projectRepo, type Config } from "./config.ts";
 import type { Action, DecisionEvent, FlagKind, Lesson } from "./librarian.ts";
 import { precisionTable, writeReports } from "./report.ts";
 import { inventory } from "./sources.ts";
-import { countBy, fmtBytes, tildify } from "./util.ts";
+import { countBy, fmtBytes, RUNTIME_PINNED, tildify } from "./util.ts";
 
 const HELP = `librarian: memory hygiene and a tool catalog for coding agents
 
@@ -220,6 +220,7 @@ async function main() {
       console.log(sched.entry);
       console.log(`\nTo install it:\n${sched.install.map((l) => `  ${l}`).join("\n")}`);
       console.log(`\nTo remove it:\n${sched.remove.map((l) => `  ${l}`).join("\n")}`);
+      if (sched.runtimePinned) console.log(`\n${RUNTIME_PINNED}`);
       console.log(`\nIts output goes to ${tildify(sched.log)}; every scan is also recorded in ${tildify(join(cfg.dataDir, "scans.jsonl"))}. \`librarian doctor\` shows when a scheduled scan last ran.`);
       return;
     }

@@ -1,13 +1,43 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 /** The home folder everything is discovered under. Overridable so tests never read the real one. */
 export const HOME = process.env.AGENT_LIBRARIAN_HOME ?? homedir();
 
 export const expandHome = (p: string): string => (p === "~" || p.startsWith("~/") ? HOME + p.slice(1) : p);
 export const tildify = (p: string): string => (p.startsWith(HOME) ? "~" + p.slice(HOME.length) : p);
+/** A folder named after a version: `1.4.5`, `v22.3.0`. A version manager removes it when the runtime is upgraded. */
+const VERSION_SEGMENT = /^v?\d+\.\d+(?:\.\d+)?(?:[-+][\w.]+)?$/;
+
+/**
+ * The path to print for the runtime in an entry that outlives this process: a schedule, a hook. Where the
+ * running file sits in a folder named after its version, a link named `latest` or `current` beside that
+ * folder, or the runtime found on the PATH, is used when it leads to the same file. `pinned` says none did:
+ * the entry then stops working when that version is removed.
+ */
+export function stableRuntime(execPath: string = process.execPath, onPath: string | null = Bun.which("bun")): { path: string; pinned: boolean } {
+  const hasVersion = (p: string) => p.split(sep).some((s) => VERSION_SEGMENT.test(s));
+  if (!hasVersion(execPath)) return { path: execPath, pinned: false };
+  const real = (p: string): string | undefined => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return undefined;
+    }
+  };
+  const target = real(execPath);
+  const parts = execPath.split(sep);
+  const i = parts.findIndex((s) => VERSION_SEGMENT.test(s));
+  const links = ["latest", "current"].map((name) => [...parts.slice(0, i), name, ...parts.slice(i + 1)].join(sep));
+  for (const c of [...links, ...(onPath ? [onPath] : [])]) if (!hasVersion(c) && target && real(c) === target) return { path: c, pinned: false };
+  return { path: execPath, pinned: true };
+}
+
+/** Said next to a printed entry whose runtime path will not survive an upgrade. */
+export const RUNTIME_PINNED = "The runtime's path names a version, and no path without one leads to the same file. This entry stops working when that version is removed: print it again after an upgrade.";
+
 export const sha = (s: string): string => createHash("sha1").update(s).digest("hex").slice(0, 12);
 
 export const isoDay = (d: Date | string | number): string => new Date(d).toISOString().slice(0, 10);

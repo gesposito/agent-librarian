@@ -107,7 +107,7 @@ The repo could not be found from the project's folder name. Add it under `projec
 The last scan is older than half the harness's transcript retention period. Run `librarian scan`. The message gives the day the oldest undigested transcript is due to be deleted; a scan before that day loses nothing.
 
 **I installed the schedule and `doctor` says no scheduled scan is on record.**
-The entry has not fired yet, or it failed. Look at `scan-schedule.log` in the data folder. On macOS, `launchctl print gui/$(id -u)/agent-librarian.scan` shows the agent's state and last exit code, and `launchctl kickstart gui/$(id -u)/agent-librarian.scan` runs it now. The entry holds the full paths of Bun and the kit as they were when it was printed: after moving either, print and install it again. macOS may also ask for permission the first time a background program reads a repo kept in Documents, Desktop or Downloads.
+The entry has not fired yet, or it failed. Look at `scan-schedule.log` in the data folder. On macOS, `launchctl print gui/$(id -u)/agent-librarian.scan` shows the agent's state and last exit code, and `launchctl kickstart gui/$(id -u)/agent-librarian.scan` runs it now. The entry holds the full paths of Bun and the kit as they were when it was printed: after moving either, print and install it again. An upgrade of Bun counts as a move when the path in the entry holds a version number: the log then shows the scheduler could not find the program, or shows nothing new at all. `librarian schedule` picks a path without a version number when one leads to the same file, and says so when it finds none. macOS may also ask for permission the first time a background program reads a repo kept in Documents, Desktop or Downloads.
 
 **The pull-request findings are out of date.**
 A scan without `--gh` reuses the states of the last lookup. `librarian status` shows its date. Run `librarian scan --gh`.
@@ -145,7 +145,7 @@ Two copies with different text are visible to one session: a project copy and a 
 ## The write-time hook
 
 **The agent never mentions the hook's advice.**
-The hook says nothing when the check is clear. Look at `hook.jsonl` in the data folder: a line per memory write means it runs. No lines: check that the entries are in the `hooks` object of the harness settings, that the paths in `command` exist, and that the `if` pattern matches where your memory folders are. Starting the harness with its debug option shows which hooks matched.
+The hook says nothing when the check is clear. Look at `hook.jsonl` in the data folder: a line per memory write means it runs. No lines: check that the entries are in the `hooks` object of the harness settings, that the paths in `command` exist, and that the `if` pattern matches where your memory folders are. A path to Bun that holds a version number stops existing when that version is removed: run `bun bin/install.ts --dry-run` and copy the entries again. Starting the harness with its debug option shows which hooks matched.
 
 **A note was written and `hook.jsonl` has no line for it.**
 The hook runs for the harness's file tools. A note written by a shell command (a heredoc, a script) does not pass it. The next scan still records the write in the session's digest, when the command names the note as the target of a write.

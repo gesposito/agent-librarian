@@ -8,7 +8,7 @@ import { checkDraft, NotScanned, type DraftCheck } from "./api.ts";
 import { ensureDataDir, projectsDir, type Config } from "./config.ts";
 import { parseFrontmatter } from "./frontmatter.ts";
 import { FLAG_LINE } from "./librarian.ts";
-import { HOME } from "./util.ts";
+import { HOME, stableRuntime } from "./util.ts";
 
 /** The fields of the harness's PreToolUse input that the hook reads. Everything else is ignored. */
 export type HookInput = {
@@ -128,7 +128,7 @@ export function readHookLog(cfg: Config): HookLogEntry[] {
 export function hookConfig(cfg: Config, opts: { bun?: string; kit?: string } = {}) {
   const quote = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `"${s.replace(/(["\\$`])/g, "\\$1")}"`);
   const script = join(opts.kit ?? resolve(import.meta.dir, ".."), "bin", "hook-memory-write.ts");
-  const command = `${quote(opts.bun ?? process.execPath)} run ${quote(script)}`;
+  const command = `${quote(opts.bun ?? stableRuntime().path)} run ${quote(script)}`;
   const home = HOME.endsWith(sep) ? HOME : HOME + sep;
   // In a permission rule "~/" is the home folder and "//" starts an absolute path.
   const folder = cfg.claudeHome.startsWith(home) ? `~/${cfg.claudeHome.slice(home.length)}` : `/${cfg.claudeHome}`;

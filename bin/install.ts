@@ -13,7 +13,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readlinkSync, symlinkSync,
 import { dirname, join, resolve } from "node:path";
 import { configPath, loadConfig } from "../src/config.ts";
 import { hookConfig } from "../src/hook.ts";
-import { HOME, tildify } from "../src/util.ts";
+import { HOME, RUNTIME_PINNED, stableRuntime, tildify } from "../src/util.ts";
 
 const kit = resolve(import.meta.dir, "..");
 const dryRun = process.argv.includes("--dry-run");
@@ -83,7 +83,7 @@ only advises, never blocks a write, and is started for files in a memory folder 
 "hooks" object of ${tildify(join(cfg.claudeHome, "settings.json"))} (printed, not written). To turn it off,
 take the two entries out again.
 ${JSON.stringify(hookConfig(cfg, { kit }), null, 2).split("\n").map((l) => `  ${l}`).join("\n")}
-
+${stableRuntime().pinned ? `${RUNTIME_PINNED}\n` : ""}
 Optional: let the machine run a scan every day, so session evidence is digested before the harness deletes it:
   librarian schedule
 `);

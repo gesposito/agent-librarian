@@ -37,9 +37,9 @@
 
 ## 7. Runtime path
 
-- [ ] 7.1 Print the runtime by a path without a version number when one leads to the same file
-- [ ] 7.2 Say so when only a version-pinned path exists
-- [ ] 7.3 Tests; `docs/getting-started.md`, `docs/troubleshooting.md`
+- [x] 7.1 Print the runtime by a path without a version number when one leads to the same file
+- [x] 7.2 Say so when only a version-pinned path exists
+- [x] 7.3 Tests; `docs/getting-started.md`, `docs/troubleshooting.md`
 
 ## 8. Evidence
 

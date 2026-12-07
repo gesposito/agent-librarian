@@ -67,11 +67,13 @@ librarian schedule
 
 This prints an entry for the machine's scheduler (launchd on macOS, cron elsewhere) and the two commands that install it. The entry runs an offline scan once a day. Nothing is installed until you run those commands. From then on `librarian doctor` shows when a scheduled scan last ran, and `status` warns if scans stop.
 
+The entry names Bun by its full path. If a version manager installed Bun, that path may hold a version number and disappear on the next upgrade. The command then uses a path without a version number that leads to the same file, and tells you when it finds none: in that case print and install the entry again after each upgrade.
+
 ## Check notes as they are written
 
 `librarian check` tells a session what is already on file before it writes a note, when the session thinks of running it. The write-time hook runs the same check each time a session writes a file in a memory folder, and tells the agent when a note on the subject exists. It never blocks a write.
 
-The install script prints two entries for the `hooks` object of `~/.claude/settings.json`. Add them when you want the hook, and take them out to turn it off. See [Configuration](configuration.md#the-write-time-hook).
+The install script prints two entries for the `hooks` object of `~/.claude/settings.json`. Add them when you want the hook, and take them out to turn it off. The entries name Bun the same way the schedule entry does, with the same warning when only a path with a version number exists. See [Configuration](configuration.md#the-write-time-hook).
 
 ## What to do with the report
 
