@@ -12,7 +12,7 @@ import { intentOf, summarizeCatalog, type ToolEntry } from "./catalog.ts";
 import { listProjects, loadConfig, memoryDir, type Config } from "./config.ts";
 import { readScanLog, transcriptFiles } from "./scan.ts";
 import { pendingDecisions, readFlags, readLedger, type LedgerEvent } from "./librarian.ts";
-import { extractRefs } from "./memory.ts";
+import { extractLinks, extractRefs, slug } from "./memory.ts";
 import type { Provenance } from "./provenance.ts";
 import { ftsAny, ftsQuery, getMeta, openStore, type Store } from "./store.ts";
 import { daysBetween, isoDay, tokens } from "./util.ts";
@@ -384,9 +384,15 @@ export type DraftCheck = {
     overlap: number;
     /** Share of the draft's distinct words that the note also uses, 0 to 1. */
     wording: number;
+    /** Share of the note's distinct words that the draft also uses, 0 to 1. A long note uses most words of any short draft: this is what tells the two apart. */
+    focus: number;
   }>;
   advice: string;
 };
+
+const LINKED = "the draft links to it";
+/** How much of a note the draft's words must be before wording counts: a tenth to be worth reading, a quarter to cover the subject. */
+const FOCUS = { read: 0.1, cover: 0.25 };
 
 /**
  * Run before writing a note. New information that collides with old must update the old note or be
@@ -407,7 +413,11 @@ export function checkDraft(cfg: Config, draft: string, opts: { project?: string;
         .query(`SELECT n.*, bm25(notes_fts, 0, 0, 6, 4, 1) rank FROM notes_fts JOIN notes n ON n.project = notes_fts.project AND n.file = notes_fts.file WHERE notes_fts MATCH ? ${scope} ORDER BY rank LIMIT 30`)
         .all(...([ftsAny(tokens(draft).slice(0, 60).join(" ")), ...(project ? [project] : [])] as any[])) as any[],
     );
-    const all = mine.size ? others(db.query(`SELECT * FROM notes WHERE kind = 'note' ${project ? "AND project = ?" : ""}`).all(...(project ? [project] : [])) as any[]) : [];
+    // A note the draft links to is listed, so a reader sees it. It never decides the verdict: notes link to
+    // their neighbours all the time, and a link says the writer knows the note, not that the two collide.
+    const links = extractLinks(draft);
+    const linked = new Set([...links.mdLinks, ...links.wikiLinks].map((l) => slug(decodeURIComponent(l.split("/").pop() ?? l).replace(/\.md$/, ""))).filter(Boolean));
+    const all = mine.size || linked.size ? others(db.query(`SELECT * FROM notes WHERE kind = 'note' ${project ? "AND project = ?" : ""}`).all(...(project ? [project] : [])) as any[]) : [];
 
     const scored = new Map<string, { row: any; why: string[]; overlap: number }>();
     lexical.forEach((row, i) => {
@@ -417,10 +427,12 @@ export function checkDraft(cfg: Config, draft: string, opts: { project?: string;
       const r = JSON.parse(row.provenance).refs as ReturnType<typeof extractRefs>;
       const theirs = [...r.prs.map((p) => `#${p}`), ...r.tickets, ...r.shas, ...r.paths];
       const shared = theirs.filter((e) => mine.has(e));
-      if (!shared.length) continue;
+      const isLinked = linked.has(slug(String(row.file).replace(/\.md$/, ""))) || (row.name ? linked.has(slug(String(row.name))) : false);
+      if (!shared.length && !isLinked) continue;
       const cur = scored.get(row.file) ?? { row, why: [], overlap: 0 };
-      cur.why.push(`also about ${shared.slice(0, 4).join(", ")}`);
-      cur.overlap += shared.length;
+      if (shared.length) cur.why.push(`also about ${shared.slice(0, 4).join(", ")}`);
+      if (isLinked) cur.why.push(LINKED);
+      cur.overlap += shared.length + (isLinked ? 0.5 : 0);
       scored.set(row.file, cur);
     }
     const isStrong = (r: { why: string[]; overlap: number }) => r.why.some((w) => w.startsWith("also about")) || r.overlap >= 0.85;
@@ -428,12 +440,12 @@ export function checkDraft(cfg: Config, draft: string, opts: { project?: string;
     // Once a note clearly on the same subject is found, weaker word matches are noise: leave them out.
     const kept = ranked.some(isStrong) ? ranked.filter((r) => isStrong(r) || r.overlap >= 0.7) : ranked;
     const words = new Set(tokens(draft));
-    const wordingOf = (row: any): number => {
-      if (!words.size) return 0;
+    const wordingOf = (row: any): { wording: number; focus: number } => {
       const theirs = new Set(tokens(`${row.name ?? ""} ${row.description ?? ""} ${row.body ?? ""}`));
+      if (!words.size || !theirs.size) return { wording: 0, focus: 0 };
       let shared = 0;
       for (const w of words) if (theirs.has(w)) shared++;
-      return Math.round((100 * shared) / words.size) / 100;
+      return { wording: Math.round((100 * shared) / words.size) / 100, focus: Math.round((100 * shared) / theirs.size) / 100 };
     };
     const related = kept.slice(0, opts.k ?? 6).map(({ row, why, overlap }) => ({
       file: row.file as string,
@@ -444,14 +456,16 @@ export function checkDraft(cfg: Config, draft: string, opts: { project?: string;
       flags: readFlags(String(row.body ?? "")).map((f) => `${f.kind} ${f.date}: ${f.text}`),
       why,
       overlap: Math.round(overlap * 100) / 100,
-      wording: wordingOf(row),
+      ...wordingOf(row),
     }));
-    // Ranking first by wording is not evidence: some note always ranks first. A note is worth reading when it
-    // names something the draft names, or uses half of the draft's words. It covers the subject when it does
-    // both, or uses nearly all of them.
+    // Ranking first by wording is not evidence: some note always ranks first. Nor is using the draft's words:
+    // a note fifty times the draft's length uses most of them whatever it is about. So wording counts only
+    // together with focus, the share of the note's own words that the draft uses. A note is worth reading when
+    // it names something the draft names, or the wording matches both ways. It covers the subject when a shared
+    // name and the wording agree, or nearly all words do.
     const names = (r: { why: string[] }) => r.why.some((w) => w.startsWith("also about"));
-    const strong = related.filter((r) => names(r) || r.wording >= 0.5);
-    const covers = strong.filter((r) => (names(r) && r.wording >= 0.5) || r.wording >= 0.75);
+    const strong = related.filter((r) => names(r) || (r.wording >= 0.5 && r.focus >= FOCUS.read));
+    const covers = strong.filter((r) => (names(r) && r.wording >= 0.5 && r.focus >= FOCUS.read) || (r.wording >= 0.75 && r.focus >= FOCUS.cover));
     const verdict: DraftVerdict = covers.length ? "update-existing" : strong.length ? "read-first" : "clear";
     const advice =
       verdict === "update-existing"

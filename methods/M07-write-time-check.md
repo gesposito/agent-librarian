@@ -20,6 +20,8 @@
 **Pitfalls.**
 - A check the agent has to remember is a check that is skipped. The skill's description still names "before writing a memory note" as a trigger, for harnesses without hooks.
 - Ranking first by wording is not evidence: some note always ranks first. The first version counted it, and would have advised on nearly every write. A note is named only when it shares a reference with the draft or half of its words.
+- Using the draft's words is not evidence either, when the note is very long. A running log of a project uses most words of any short note about that project. The second version named such a log as already covering new notes it had nothing to say about. Wording now has to match both ways: the draft's words must also be a real share of the note.
+- A link from the draft to a note says the writer knows that note, not that the two collide. Read against real notes, a link alone would have turned the advice on for many writes that needed none. A linked note is listed, and decides nothing.
 - The harness delivers a hook's context with the result of the tool call. The advice therefore arrives after the note is written, and asks the agent to fold it into the older one. Advice before the write would need a hook that blocks, which this kit rules out.
 - The hook reads the index, so it is as current as the last scan.
 

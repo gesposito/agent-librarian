@@ -1,9 +1,9 @@
 ## 1. Draft check
 
-- [ ] 1.1 Measure wording both ways: add `focus`, the share of the note's words the draft uses, and require it before wording counts
-- [ ] 1.2 List a note the draft links to, with that reason, without letting the link decide the verdict
-- [ ] 1.3 Read the old and the new rule against real notes before settling the thresholds
-- [ ] 1.4 Tests; `docs/cli.md`, `docs/mcp.md`, `docs/api.md`, `methods/M07`
+- [x] 1.1 Measure wording both ways: add `focus`, the share of the note's words the draft uses, and require it before wording counts
+- [x] 1.2 List a note the draft links to, with that reason, without letting the link decide the verdict
+- [x] 1.3 Read the old and the new rule against real notes before settling the thresholds
+- [x] 1.4 Tests; `docs/cli.md`, `docs/mcp.md`, `docs/api.md`, `methods/M07`
 
 ## 2. Path check
 

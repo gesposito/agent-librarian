@@ -115,14 +115,15 @@ Returns:
       "flags": [],
       "why": ["similar wording (rank 1)", "also about #1410, ACME-90"],
       "overlap": 3,
-      "wording": 1
+      "wording": 0.8,
+      "focus": 0.25
     }
   ],
   "advice": "reference_retry_limit_v2.md, reference_retry_limit.md already cover this subject. Update the one that fits; do not write a second version. If the draft disagrees with it, say in the old note what changed and why, or flag the contradiction on both."
 }
 ```
 
-`verdict` is `update-existing`, `read-first` or `clear`. Follow `advice`. `wording` is the share of the draft's distinct words that the note also uses; `flags` are the warnings readers left on the note.
+`verdict` is `update-existing`, `read-first` or `clear`. Follow `advice`. `wording` is the share of the draft's distinct words that the note also uses, and `focus` the share of the note's distinct words that the draft uses: wording counts only when both are high enough, so a very long note does not match every short draft. `flags` are the warnings readers left on the note.
 
 ## find_tool
 

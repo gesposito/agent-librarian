@@ -47,7 +47,7 @@ if (check.verdict !== "clear") console.log(check.advice);
 | `noteInfo(cfg, ref, { project? })` | `NoteInfo` or `undefined`: one note with body, provenance, findings, flags, decisions. |
 | `recall(cfg, query, { project?, k? })` | `RecallHit[]`: `file`, `name`, `description`, `type`, `snippet`, `ageDays`, `grade`, `cautions`. A hit held by another harness comes last and has `source` (the store's name), `project` `store:<name>` and grade `-`. |
 | `recallPrompts(cfg, query, { k? })` | `PromptHit[]`: `session`, `project`, `ts`, `text`. |
-| `checkDraft(cfg, draft, { project?, k?, exclude? })` | `DraftCheck`: `verdict` (`clear`, `update-existing` or `read-first`), `related[]` with each note's age, grade, flags and overlap, and `advice`. `exclude` names a note to leave out, for checking a new version of it. |
+| `checkDraft(cfg, draft, { project?, k?, exclude? })` | `DraftCheck`: `verdict` (`clear`, `update-existing` or `read-first`), `related[]` with each note's age, grade, flags, `wording` (share of the draft's words the note uses) and `focus` (share of the note's words the draft uses), and `advice`. `exclude` names a note to leave out, for checking a new version of it. |
 | `memoryWriteAdvice(cfg, hookInput)` | What the write-time hook tells the agent for one `Write` or `Edit` call: a verdict, the notes named and the text. Reads only. |
 | `hookConfig(cfg)` | The entries that register the write-time hook, for the harness settings. |
 | `readHookLog(cfg)` | One entry per firing of the hook on a file in a memory folder. |

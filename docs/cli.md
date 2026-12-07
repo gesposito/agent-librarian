@@ -314,11 +314,13 @@ The last paragraph is the advice. With `--json` the result also carries a `verdi
 
 | Verdict | Means |
 | --- | --- |
-| `update-existing` | A note on file names something the draft names and uses at least half of its words, or uses three quarters of them. Update that note. |
-| `read-first` | A note names something the draft names, or uses half of its words. Read it before writing. |
+| `update-existing` | A note on file names something the draft names and the wording matches, or the wording matches closely with no shared name. Update that note. |
+| `read-first` | A note names something the draft names, or the wording matches. Read it before writing. |
 | `clear` | Neither. Loosely related notes may still be listed, to link to. |
 
-Ranking first by wording is not a reason by itself: some note always ranks first.
+Wording matches when it does so both ways. The note has to use the draft's words: half of them to match, three quarters to match closely. And those words have to be a real share of the note: a tenth of its own words to match, a quarter to match closely. The second half is what keeps a very long note out: a running log uses most words of any short draft, whatever it is about.
+
+Ranking first by wording is not a reason by itself: some note always ranks first. A note the draft links to is listed with the reason `the draft links to it`, and that link decides nothing: notes link to their neighbours all the time.
 
 The same check runs by itself when a session writes a memory note, once you have added the [write-time hook](configuration.md#the-write-time-hook).
 

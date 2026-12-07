@@ -1022,6 +1022,42 @@ describe("memory held by another harness is read and never written", () => {
   });
 });
 
+describe("the draft check and a very long note", () => {
+  const project = "-fixture-long";
+  const memory = join(fx.claudeHome, "projects", project, "memory");
+  const short = "The paste helper lives in the tools folder. Its hotkey pastes the next value of a copied list. Blank lines are skipped and the queue empties after the last value.";
+  beforeAll(async () => {
+    mkdirSync(memory, { recursive: true });
+    // A running log that touches every subject: it uses the words of almost any short note, and is about none of them.
+    const filler = Array.from({ length: 900 }, (_, i) => `Entry ${i}: topic${i} widget${i} step${i} result${i} owner${i}.`).join(" ");
+    writeAged(join(memory, "project_running_log.md"), `---\nname: running-log\ndescription: Running log of everything\nmetadata:\n  type: project\n---\n\n${filler} ${short} The helper was mentioned once in passing.\n`);
+    writeAged(join(memory, "reference_neighbour.md"), "---\nname: neighbour\ndescription: Where the clipboard tools are listed\nmetadata:\n  type: reference\n---\n\nClipboard tools are listed in the tools index.\n");
+    writeAged(join(memory, "MEMORY.md"), "- [log](project_running_log.md), [neighbour](reference_neighbour.md)\n");
+    await api.scan({ ...cfg, projects: { ...cfg.projects, [project]: {} } }, { projects: [project], now: NOW, transcripts: false });
+  });
+
+  test("a note that uses a short draft's words only because it is long does not cover it", () => {
+    const res = api.checkDraft(cfg, short, { project, now: NOW });
+    const log = res.related.find((r) => r.file === "project_running_log.md")!;
+    expect(log.wording).toBeGreaterThanOrEqual(0.75);
+    expect(log.focus).toBeLessThan(0.1);
+    expect(res).toMatchObject({ verdict: "clear", existing: [] });
+  });
+  test("the same words in a note of the draft's own size do cover it", () => {
+    writeAged(join(memory, "reference_paste_helper.md"), `---\nname: paste-helper\ndescription: The paste helper\nmetadata:\n  type: reference\n---\n\n${short}\n`);
+    return api.scan({ ...cfg, projects: { ...cfg.projects, [project]: {} } }, { projects: [project], now: NOW, transcripts: false }).then(() => {
+      const res = api.checkDraft(cfg, short + " Its repo has no remote.", { project, now: NOW });
+      expect(res).toMatchObject({ verdict: "update-existing", existing: ["reference_paste_helper.md"] });
+      expect(res.related.find((r) => r.file === "reference_paste_helper.md")!.focus).toBeGreaterThanOrEqual(0.25);
+    });
+  });
+  test("a note the draft links to is listed with that reason, and the link alone decides nothing", () => {
+    const res = api.checkDraft(cfg, "Zebra crossings xylophone quartz. Related: [[neighbour]].", { project, now: NOW });
+    expect(res.related.find((r) => r.file === "reference_neighbour.md")!.why).toContain("the draft links to it");
+    expect(res.verdict).toBe("clear");
+  });
+});
+
 describe("documentation stays in step with the code", () => {
   const kit = join(import.meta.dir, "..");
   const read = (p: string) => readFileSync(join(kit, p), "utf8");
