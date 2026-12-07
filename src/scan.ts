@@ -504,12 +504,20 @@ async function scanLocked(cfg: Config, opts: ScanOptions, now: Date): Promise<Sc
       promptsBySession: (s: string) => promptsBySession.all(s) as PromptRow[],
       promptBefore: (ts: string, hours: number) =>
         repo ? ((promptBefore.get(`${repo}%`, ts, new Date(+new Date(ts) - hours * 3_600_000).toISOString()) as PromptRow | null) ?? undefined) : undefined,
+      accepted: new Map<string, { ts: string; text: string }>(),
     };
 
     // A note a reader has ruled on stays out of the reading list until someone edits it: otherwise every
     // pass would nominate the same notes again. What the ruling asks for is tracked by `apply` and by flags.
     const decidedAt = new Map<string, string>();
-    for (const e of readLedger(cfg)) if (e.event === "decide" && e.project === project) decidedAt.set(e.file, e.ts);
+    for (const e of readLedger(cfg)) {
+      if (e.project !== project) continue;
+      if (e.event === "decide") decidedAt.set(e.file, e.ts);
+      // A note that began as an accepted proposal: its trigger is the prompt the proposal came from.
+      if (e.event === "accept" && e.detail.wrote === e.file && typeof e.detail.promptAt === "string" && typeof e.detail.sourcePrompt === "string") {
+        src.accepted.set(e.file, { ts: e.detail.promptAt, text: e.detail.sourcePrompt.slice(0, 240) });
+      }
+    }
 
     db.transaction(() => {
       clear(project);

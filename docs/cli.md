@@ -551,6 +551,8 @@ Three kinds of candidate:
 | `correction` | A prompt that opens by refusing or naming a mistake, with no memory write after it. |
 | `investigation` | A session that made 40 or more reading, searching and shell calls, at most a quarter as many edits, and wrote no note at all. Its line shows the counts, and the prompts shown are the last ones of the session. |
 
+A prompt is listed once. When a session is an investigation and its last prompt also reads as a rule or a correction, the line of the investigation says so and stands for both: its transcript holds the prompt, and one reader judges them together.
+
 The first column is the candidate's id. The prompt marked `>` is the candidate; the others are the prompts around it in the same session. When the transcript is still on disk its path is shown, and the reader should open it. `--json` gives the full prompts.
 
 A candidate leaves the list when it has a proposal waiting, or when it was accepted or rejected. Reads: the index. Writes: nothing.

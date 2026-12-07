@@ -26,9 +26,9 @@
 
 ## 5. Reflection and provenance
 
-- [ ] 5.1 One candidate per session and prompt: an investigation takes in the rule or correction nominated for its last prompt
-- [ ] 5.2 A note written by accepting a proposal keeps the proposal's prompt as its trigger
-- [ ] 5.3 Tests; `docs/cli.md`, `methods/M13`
+- [x] 5.1 One candidate per session and prompt: an investigation takes in the rule or correction nominated for its last prompt
+- [x] 5.2 A note written by accepting a proposal keeps the proposal's prompt as its trigger
+- [x] 5.3 Tests; `docs/cli.md`, `methods/M13`
 
 ## 6. Flags
 

@@ -34,6 +34,8 @@ export type Candidate = {
   transcript?: string;
   /** For an investigation: how much the session read and how little it changed. */
   calls?: { looked: number; changed: number };
+  /** For an investigation: its last prompt was also nominated as a rule or a correction. This one candidate stands for both. */
+  also?: Array<"durable" | "correction">;
 };
 
 /** A session counts as an investigation from this many reading, searching and shell calls. */
@@ -101,10 +103,23 @@ export function reflectCandidates(cfg: Config, opts: { sinceDays?: number; proje
       out.push({ id: candidateId(session, s.digest.lastTs, "investigation"), kind: "investigation", session, project: s.project, cwd: s.digest.cwd ?? "", ts: s.digest.lastTs, text: last?.text ?? s.digest.title ?? "(no prompt on record)", title: s.digest.title, context, transcript: s.present ? s.path : undefined, calls: { looked, changed } });
     }
 
+    // A prompt is listed once. An investigation is judged from its transcript, which holds the prompt too:
+    // when its last prompt was also nominated as a rule or a correction, the investigation takes that in.
+    const folded = new Set<string>();
+    for (const c of out) {
+      if (c.kind !== "investigation") continue;
+      const last = c.context[c.context.length - 1];
+      for (const o of out) {
+        if (o.kind === "investigation" || o.session !== c.session || !last || o.ts !== last.ts) continue;
+        c.also = [...new Set([...(c.also ?? []), o.kind])];
+        folded.add(o.id);
+      }
+    }
+
     const skip = opts.all ? new Set<string>() : handled(cfg);
     const order = { durable: 0, correction: 1, investigation: 2 } as const;
     return out
-      .filter((c) => !skip.has(c.id) && (!opts.project || c.project === opts.project || c.cwd.includes(opts.project)))
+      .filter((c) => !folded.has(c.id) && !skip.has(c.id) && (!opts.project || c.project === opts.project || c.cwd.includes(opts.project)))
       .sort((a, b) => order[a.kind] - order[b.kind] || b.ts.localeCompare(a.ts))
       .slice(0, opts.k ?? 40);
   } finally {

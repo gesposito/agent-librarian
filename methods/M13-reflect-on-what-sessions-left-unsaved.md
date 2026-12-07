@@ -43,5 +43,8 @@ librarian reject <proposal-or-candidate> --reason "…"
 - Transcripts are deleted after the harness's retention period. A candidate older than that has only its prompts left, which is rarely enough to write a note from. Run the pass more often than the retention period, and keep the scan scheduled ([M02](M02-digest-transcripts-before-they-expire.md)).
 - "No write after the prompt" misses a lesson saved in a later session. The draft check on the proposal is what catches it, and it is only as current as the last scan.
 - A proposal waiting for months is a note nobody wanted. Reject it.
+- One prompt can be nominated twice: as a correction, and as the last prompt of an investigation. Two candidates for one prompt cost a reader two readings of the same session. An investigation takes in the rule or correction nominated for its last prompt.
+- "No memory write" has to mean no write by any route. A session that saved its note with a shell command was nominated as if it had saved nothing, until the digest learned to see such writes ([M02](M02-digest-transcripts-before-they-expire.md)).
+- A note is accepted long after its session. Taking "the last prompt before the note was written" as its trigger then names whatever the session was last asked. The decision log holds the prompt the proposal came from, and provenance takes it from there.
 
 **Code.** `src/reflect.ts`, `src/api.ts` (`unsavedLessons`, `checkDraft`), `src/cli.ts`

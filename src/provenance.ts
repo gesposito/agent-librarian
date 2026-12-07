@@ -27,6 +27,8 @@ export type ProvenanceSources = {
   promptsBySession: (session: string) => PromptRow[];
   /** The last prompt in this project's folder at or before `ts`, within `hours`. */
   promptBefore: (ts: string, hours: number) => PromptRow | undefined;
+  /** file -> the prompt a note came from, for a note written by accepting a proposal. */
+  accepted?: Map<string, { ts: string; text: string }>;
 };
 
 export function buildProvenance(n: Note, src: ProvenanceSources, now: Date): Provenance {
@@ -39,8 +41,10 @@ export function buildProvenance(n: Note, src: ProvenanceSources, now: Date): Pro
     if (near) origin = { session: near.session, source: "history", confidence: "inferred" };
   }
 
-  let trigger: Provenance["trigger"];
-  if (origin) {
+  // A proposal is accepted long after its session, and the session may have gone on since: the write says
+  // nothing about what was asked. The decision log holds the prompt the proposal came from.
+  let trigger: Provenance["trigger"] = src.accepted?.get(n.file);
+  if (origin && !trigger) {
     const prompts = src.promptsBySession(origin.session);
     const anchor = writes[0]?.ts ?? n.birthtime;
     const before = prompts.filter((p) => p.ts <= anchor);

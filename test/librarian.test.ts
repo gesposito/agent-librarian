@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeFixture, NOW, PROJECT, type Fixture } from "./fixture.ts";
@@ -969,6 +969,30 @@ describe("the reflection pass proposes and never writes", () => {
     expect(candidates()).toEqual([]);
     expect(api.status(cfg, NOW).proposalsWaiting).toBe(0);
     expect(() => api.rejectProposal(cfg, "nope", "r")).toThrow("No proposal or candidate matches");
+  });
+
+  test("a note written by accepting a proposal keeps the proposal's prompt as its trigger", async () => {
+    // The session went on after the rule was given, and the note was written long after both.
+    appendFileSync(join(fx.claudeHome, "history.jsonl"), JSON.stringify({ display: "thanks, now rename the helper", timestamp: +new Date("2026-11-21T08:00:00.000Z"), project: fx.repo, sessionId: "sess-a" }) + "\n");
+    await api.scan(cfg, { now: NOW });
+    const n = api.noteInfo(cfg, "feedback_importer_retry_once.md", { project: PROJECT, now: NOW })!;
+    expect(n.provenance.trigger).toEqual({ ts: "2026-11-20T11:00:00.000Z", text: RULE });
+    // A note a session wrote itself still takes the last ask before its write.
+    expect(api.noteInfo(cfg, "reference_cache_key.md", { project: PROJECT, now: NOW })!.provenance.trigger!.text).toBe("from now on always check the cache key before blaming the test");
+  });
+
+  test("an investigation that ended on a correction is one candidate, not two", async () => {
+    const ask = "no, that is the wrong table: where are the rejected rows written";
+    session("sess-dig-4", ask, 50, 0);
+    appendFileSync(join(fx.claudeHome, "history.jsonl"), JSON.stringify({ display: ask, timestamp: Date.UTC(2026, 11, 2, 10, 0), project: fx.repo, sessionId: "sess-dig-4" }) + "\n");
+    await api.scan(cfg, { now: NOW });
+    const mine = candidates().filter((c) => c.session === "sess-dig-4");
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ kind: "investigation", also: ["correction"], calls: { looked: 50, changed: 0 } });
+    // Without the investigation the prompt would stand as a correction of its own.
+    expect(api.unsavedLessons(cfg, { now: NOW, sinceDays: 60 }).some((u) => u.session === "sess-dig-4" && u.kind === "correction")).toBe(true);
+    api.rejectProposal(cfg, mine[0]!.id, "a question, not a finding", { now: NOW });
+    expect(candidates()).toEqual([]);
   });
 });
 

@@ -30,7 +30,7 @@ A scan run by hand is a scan that gets forgotten. `librarian schedule` prints an
 For every note the index records where it came from:
 
 - **origin**: the session that wrote it. *Recorded* when the note's frontmatter or a transcript says so; *inferred* when the only clue is a session active in that project shortly before the note was written; otherwise unknown.
-- **trigger**: the last thing you asked before the note was written.
+- **trigger**: the last thing you asked before the note was written. For a note that began as an accepted proposal, it is the prompt the proposal came from, which may be weeks older than the note.
 - **evidence**: what the note cites: pull requests, tickets, commits, paths, URLs, or a stated reason.
 - **date**: an absolute date in the text, or a modification time in the frontmatter.
 

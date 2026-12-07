@@ -299,7 +299,7 @@ async function main() {
       if (json) return print(items);
       if (!items.length) return print("No candidate: nothing the sessions of this window left unsaved is waiting for a reader.");
       for (const c of items) {
-        console.log(`${c.id}  ${pad(c.kind, 13)} ${c.ts.slice(0, 16).replace("T", " ")}  session ${c.session.slice(0, 8)}${c.title ? `  "${c.title.slice(0, 60)}"` : ""}${c.calls ? `  (${c.calls.looked} reading calls, ${c.calls.changed} edits)` : ""}`);
+        console.log(`${c.id}  ${pad(c.kind, 13)} ${c.ts.slice(0, 16).replace("T", " ")}  session ${c.session.slice(0, 8)}${c.title ? `  "${c.title.slice(0, 60)}"` : ""}${c.calls ? `  (${c.calls.looked} reading calls, ${c.calls.changed} edits)` : ""}${c.also?.length ? `  its last prompt also reads as a ${c.also.map((k) => (k === "durable" ? "standing rule" : k)).join(" and a ")}` : ""}`);
         for (const p of c.context) console.log(`    ${p.here ? ">" : " "} ${p.text.replace(/\s+/g, " ").slice(0, 150)}`);
         console.log(`      ${c.transcript ? `transcript: ${tildify(c.transcript)}` : "transcript deleted: only these prompts are left"}`);
       }
