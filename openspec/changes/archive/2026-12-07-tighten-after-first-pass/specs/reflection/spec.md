@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Candidates come from what sessions left unsaved
-The system SHALL gather candidates for new notes from standing rules and corrections the user gave with no memory write after them, and from sessions that ended a long investigation without one. Each candidate SHALL carry a stable id, its session and date, the surrounding prompts needed to judge it, and the transcript's path while the transcript exists. Gathering SHALL read the index only. A prompt SHALL be listed once: when a session is an investigation candidate and its last prompt was also nominated as a rule or a correction, the investigation SHALL say so and the other candidate SHALL be left out.
+The system SHALL gather candidates for new notes from standing rules and corrections the user gave with no memory write after them, and from sessions that ended a long investigation without one. Each candidate SHALL carry a stable id, its session and date, the surrounding prompts needed to judge it, and the transcript's path while the transcript exists. Gathering SHALL read the index only. A prompt SHALL be listed once, however many of these nominate it.
 
 #### Scenario: A correction nobody wrote down
 - **WHEN** the user said "no, never retry the importer more than once" and the session wrote no note afterwards

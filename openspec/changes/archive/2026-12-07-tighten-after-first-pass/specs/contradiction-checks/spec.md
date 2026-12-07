@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: A draft is checked before it is written
-The system SHALL accept the text of a note that is about to be written and return the existing notes it overlaps, each with its age, provenance grade and open flags, and a verdict: write it, update the existing note instead, or read these first. The verdict SHALL be returned as a value a program can read, beside the advice in words. A caller SHALL be able to leave one note out of the comparison. Wording SHALL count toward the verdict only when it matches both ways: the note uses the draft's words, and those words are at least a tenth of the note's own to be worth reading, and a quarter to cover the subject. A note the draft links to SHALL be listed with that reason, and the link SHALL NOT decide the verdict.
+The system SHALL accept the text of a note about to be written and return the notes on file it overlaps, each with its age, provenance grade and open flags, and a verdict: write it, update the existing note, or read these first. The verdict SHALL also be a value a program can read. A caller SHALL be able to leave one note out. Wording SHALL count only when it matches both ways. A note the draft links to SHALL be listed, and the link SHALL NOT decide the verdict.
 
 #### Scenario: The subject is already on file
 - **WHEN** a draft about the queue retry limit is checked and a note on that subject exists
@@ -18,6 +18,10 @@ The system SHALL accept the text of a note that is about to be written and retur
 #### Scenario: A running log that uses every word
 - **WHEN** a short draft is checked and a note fifty times its length uses most of its words and shares no reference with it
 - **THEN** the verdict is clear, and the long note is not named as covering the subject
+
+#### Scenario: How much of a note the draft's words must be
+- **WHEN** a note uses most of a draft's words and shares no reference with it
+- **THEN** the note counts as worth reading only when those words are at least a tenth of its own, and as covering the subject only when they are at least a quarter
 
 #### Scenario: The draft links to a note
 - **WHEN** a draft on a new subject ends with a link to a note on file

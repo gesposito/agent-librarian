@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Transcripts are reduced to digests
-The system SHALL reduce each session transcript, including subagent transcripts, to a digest holding: session id, first and last timestamp, title, working directory, per-tool call and error counts with the last time of use, memory writes, and the opening characters of each user prompt. A shell command SHALL count as a memory write only when it names a note in a memory folder as the target of a write form: a redirection, a copy or move, an in-place edit, or a file opened for writing in an inline script. A transcript whose digest was made by an older version of the reduction SHALL be digested again while it is on disk.
+The system SHALL reduce each session transcript, including subagent transcripts, to a digest holding: session id, first and last timestamp, title, working directory, per-tool call and error counts with the last time of use, memory writes, and the opening characters of each user prompt. A shell command SHALL count as a memory write only when a note in a memory folder is the target of a write. A digest from an older version of the reduction SHALL be made again while its transcript is on disk.
 
 #### Scenario: Tool calls and failures
 - **WHEN** a transcript contains a shell call whose result is marked as an error
@@ -18,6 +18,10 @@ The system SHALL reduce each session transcript, including subagent transcripts,
 #### Scenario: A note written by a shell command
 - **WHEN** a transcript contains a shell command that redirects its output into a note in a project's memory folder
 - **THEN** the digest records the project, the file and the time, with the shell as the operation
+
+#### Scenario: The forms of a shell write
+- **WHEN** a shell command names a note in a memory folder as the target of a redirection, a copy or move, an in-place edit, or a file opened for writing in an inline script
+- **THEN** the digest records a memory write for that note
 
 #### Scenario: A shell command that reads a note
 - **WHEN** a transcript contains a shell command that prints or searches a note in a memory folder

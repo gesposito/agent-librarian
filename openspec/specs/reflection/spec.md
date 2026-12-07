@@ -6,7 +6,7 @@ Turn what sessions left unsaved (rules the user gave, corrections, investigation
 ## Requirements
 
 ### Requirement: Candidates come from what sessions left unsaved
-The system SHALL gather candidates for new notes from standing rules and corrections the user gave with no memory write after them, and from sessions that ended a long investigation without one. Each candidate SHALL carry a stable id, its session and date, the surrounding prompts needed to judge it, and the transcript's path while the transcript exists. Gathering SHALL read the index only.
+The system SHALL gather candidates for new notes from standing rules and corrections the user gave with no memory write after them, and from sessions that ended a long investigation without one. Each candidate SHALL carry a stable id, its session and date, the surrounding prompts needed to judge it, and the transcript's path while the transcript exists. Gathering SHALL read the index only. A prompt SHALL be listed once, however many of these nominate it.
 
 #### Scenario: A correction nobody wrote down
 - **WHEN** the user said "no, never retry the importer more than once" and the session wrote no note afterwards
@@ -23,6 +23,10 @@ The system SHALL gather candidates for new notes from standing rules and correct
 #### Scenario: A session that mostly changed code
 - **WHEN** a session made as many reading calls and half as many edits
 - **THEN** the session is not a candidate
+
+#### Scenario: An investigation that ended on a correction
+- **WHEN** a session is an investigation candidate and its last prompt opens by naming a mistake
+- **THEN** one candidate is listed for that prompt, of kind investigation, saying the prompt also reads as a correction
 
 ### Requirement: Proposals are staged, not written
 A proposed note SHALL be written to a staging folder in the data folder, with the session it came from, the prompt that triggered it, the date, and who proposed it. The reflection pass SHALL NOT write to a memory folder. A candidate with a proposal waiting SHALL NOT be listed again.

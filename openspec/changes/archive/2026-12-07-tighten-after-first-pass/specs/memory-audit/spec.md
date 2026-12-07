@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Missing paths are classified by what they mean
-The system SHALL check path-like references in a note against the project's repo and report three different findings: code that was once tracked and no longer exists, a worktree that has been removed, and a local or ignored file that is gone. In a git repo, an unresolved path SHALL count as code that left only when some commit touched it; a path history never knew SHALL be reported as a lost local file. Outside a git repo every unresolved path SHALL be taken as code. When exactly one tracked file has the name of a file that left, the finding SHALL say where that file is, and a finding whose every path has such a place SHALL NOT be of severity high.
+The system SHALL check path-like references in a note against the project's repo and report three findings: code that was once tracked and no longer exists, a worktree that has been removed, and a local or ignored file that is gone. In a git repo, an unresolved path SHALL count as code that left only when some commit touched it; outside one, every unresolved path SHALL be taken as code. When exactly one tracked file has the name of a file that left, the finding SHALL say where that file is.
 
 #### Scenario: Code that moved or was deleted
 - **WHEN** a note cites a repo path that a commit once added and that exists nowhere in the tracked files now
@@ -18,6 +18,10 @@ The system SHALL check path-like references in a note against the project's repo
 #### Scenario: A file that was moved to another folder
 - **WHEN** a note cites `src/lib/overlap.ts`, which a commit moved to `src/core/overlap.ts`, and no other tracked file is named `overlap.ts`
 - **THEN** the `stale.missing-path` finding names `src/core/overlap.ts` as the place a file of that name is now, and its severity is warn
+
+#### Scenario: Every path that left has a new place
+- **WHEN** each path a `stale.missing-path` finding lists has exactly one tracked file of the same name
+- **THEN** the finding is not of severity high
 
 ### Requirement: Paths that are not drift are left out
 A path that exists at the repo root, or that matches the tail of any tracked file, SHALL NOT be reported. A path whose first segment is not a top-level entry of the repo SHALL NOT be checked. A path SHALL NOT be reported when every line of the note that cites it says it is deleted, untracked, nonexistent, moved or renamed. A path that exists under another repo or folder the note names SHALL NOT be reported.

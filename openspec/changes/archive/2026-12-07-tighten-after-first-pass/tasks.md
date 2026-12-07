@@ -43,5 +43,5 @@
 
 ## 8. Evidence
 
-- [ ] 8.1 Write what the first passes showed into the method cards, in words
-- [ ] 8.2 Tests, the type check and `openspec validate --all --strict` pass; archive the change
+- [x] 8.1 Write what the first passes showed into the method cards, in words
+- [x] 8.2 Tests, the type check and `openspec validate --all --strict` pass; archive the change
