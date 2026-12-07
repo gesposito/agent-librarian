@@ -3,7 +3,7 @@ import { basename, join } from "node:path";
 import { aggregateUsage, buildCatalog } from "./catalog.ts";
 import { buildRepoIndex, runChecks, type Finding, type PrState } from "./checks.ts";
 import { ensureDataDir, listProjects, memoryDir, projectRepo, projectsDir, type Config } from "./config.ts";
-import { archivedNotes, readLedger, scoreNote } from "./librarian.ts";
+import { archivedNotes, effectiveWeights, readLedger, scoreNote } from "./librarian.ts";
 import { buildResolver, lastTouched, loadNotes, type Note } from "./memory.ts";
 import { buildProvenance, type PromptRow, type WriteRec } from "./provenance.ts";
 import { allDigests, openStore, setMeta, type Store } from "./store.ts";
@@ -333,6 +333,8 @@ async function scanLocked(cfg: Config, opts: ScanOptions, now: Date): Promise<Sc
   const insFts = db.prepare("INSERT INTO notes_fts(project, file, name, description, body) VALUES (?,?,?,?,?)");
   const insFinding = db.prepare("INSERT INTO findings(project, file, check_id, severity, detail, related, data) VALUES (?,?,?,?,?,?,?)");
 
+  // Fixed weights, replaced for a check by what readers' verdicts have shown once there are enough of them.
+  const weights = effectiveWeights(cfg);
   const result: ScanResult = { projects: [], transcripts, prompts, tools: 0 };
   for (const project of projects) {
     const dir = memoryDir(cfg, project);
@@ -392,7 +394,7 @@ async function scanLocked(cfg: Config, opts: ScanOptions, now: Date): Promise<Sc
         const prov = buildProvenance(n, src, now);
         const mine = byFile.get(n.file) ?? [];
         const reviewed = (decidedAt.get(n.file) ?? "") > lastTouched(n);
-        const { score, action } = n.kind !== "note" || reviewed ? { score: 0, action: "keep" } : scoreNote(n, mine, prov, now);
+        const { score, action } = n.kind !== "note" || reviewed ? { score: 0, action: "keep" } : scoreNote(n, mine, prov, now, weights);
         insNote.run(project, n.file, n.kind, n.name ?? null, n.description ?? null, n.type ?? null, n.bytes, lastTouched(n), n.birthtime, n.hash, depth.get(n.file) ?? null, score, action, JSON.stringify({ ...prov, refs: n.refs }), n.body);
         if (n.kind === "note") insFts.run(project, n.file, n.name ?? "", n.description ?? "", n.body);
       }

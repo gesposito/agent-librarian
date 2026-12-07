@@ -23,3 +23,4 @@ None.
 
 - `src/librarian.ts` (scoring), `src/api.ts` (status), `src/report.ts`.
 - Decisions need the findings the note had when it was ruled on; the decision event gains that field.
+- New `librarian backfill` command for decisions logged before the field existed. Running it on a machine's first pass is that machine owner's step.

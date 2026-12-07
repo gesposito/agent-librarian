@@ -4,7 +4,7 @@ import { join } from "node:path";
 import * as api from "./api.ts";
 import { configPath, loadConfig, projectRepo, type Config } from "./config.ts";
 import type { Action, DecisionEvent, FlagKind, Lesson } from "./librarian.ts";
-import { writeReports } from "./report.ts";
+import { precisionTable, writeReports } from "./report.ts";
 import { inventory } from "./sources.ts";
 import { countBy, fmtBytes, tildify } from "./util.ts";
 
@@ -17,7 +17,7 @@ const HELP = `librarian: memory hygiene and a tool catalog for coding agents
     schedule [--print] [--at HH:MM] [--format launchd|cron]
                                  print the entry that runs an offline scan every day; you install it
     audit                        scan summary, and write the dated report folder
-    status                       numbers only, no report
+    status [--checks]            numbers only, no report; --checks: how often a reader agreed with each check
     queue [--top N] [--action A] the librarian's reading list, most suspect first
     note <file-or-name>          one note: provenance, findings, flags, decisions
     unsaved [--days N]           standing rules and corrections the user gave that no note followed
@@ -43,6 +43,7 @@ const HELP = `librarian: memory hygiene and a tool catalog for coding agents
     relink <archived.md> <target.md> [--dry-run]
                                  point links that still lead to an archived note at another note
     backup                       tar the project's memory folder into the data folder
+    backfill [--dry-run]         for decisions logged before checks were recorded: take them from that day's report
 
   Other
     mcp                          run the MCP server on stdio
@@ -207,8 +208,26 @@ async function main() {
       return;
     }
 
-    case "status":
+    case "status": {
+      if (args.checks) {
+        const rows = api.checkPrecision(cfg);
+        if (json) return print(rows);
+        if (!rows.length) return print("No decision on record names the checks that had fired. New decisions do; `librarian backfill` completes older ones from the report of their day.");
+        return print(precisionTable(rows));
+      }
       return json ? print(api.status(cfg)) : printStatus(cfg);
+    }
+
+    case "backfill": {
+      const res = api.backfillChecks(cfg, { dryRun: Boolean(args["dry-run"]) });
+      if (json) return print(res);
+      const would = args["dry-run"] ? "Would record" : "Recorded";
+      const sources = countBy(res.recorded, (r) => r.source);
+      console.log(`${would} the checks for ${res.recorded.length} decision(s)${res.recorded.length ? `: ${Object.entries(sources).map(([k, v]) => `${v} from ${k}`).join(", ")}` : ""}.`);
+      if (res.unresolved.length) console.log(`${res.unresolved.length} decision(s) have no report on or before their day and stay as they are: ${res.unresolved.slice(0, 8).map((u) => `${u.file} (${u.date})`).join(", ")}${res.unresolved.length > 8 ? ", …" : ""}`);
+      if (res.recorded.length) console.log("`librarian status --checks` shows the table.");
+      return;
+    }
 
     case "queue": {
       const items = api.queue(cfg, { project: projectArg(cfg, args), top: num(args.top) ?? 20, action: str(args.action), minScore: num(args.min) ?? 1 });

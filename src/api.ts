@@ -21,7 +21,7 @@ export { loadConfig } from "./config.ts";
 export { scan, readScanLog, ScanRunning } from "./scan.ts";
 export { scheduleEntry } from "./schedule.ts";
 export { hookConfig, memoryWriteAdvice, readHookLog } from "./hook.ts";
-export { applyDecisions, backupMemory, decide, flagNote, relinkNotes, restoreNote, unflagNote, pendingDecisions } from "./librarian.ts";
+export { applyDecisions, backfillChecks, backupMemory, checkPrecision, decide, flagNote, relinkNotes, restoreNote, unflagNote, pendingDecisions } from "./librarian.ts";
 
 export type FindingRow = { project: string; file: string; check: string; severity: string; detail: string; related: string[] };
 

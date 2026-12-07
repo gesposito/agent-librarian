@@ -5,13 +5,15 @@ import { ensureDataDir, memoryDir, type Config } from "./config.ts";
 import { parseFrontmatter } from "./frontmatter.ts";
 import type { Note } from "./memory.ts";
 import type { Provenance } from "./provenance.ts";
+import { openStore } from "./store.ts";
 import { fmtBytes, isoDay, listDir, sha, tildify } from "./util.ts";
 
 // ------------------------------------------------------------------------------------------------
 // Review queue: which notes the librarian should read first, and what to consider doing with each.
 // ------------------------------------------------------------------------------------------------
 
-const WEIGHTS: Record<string, number> = {
+/** What each check adds to a note's score before any reader has ruled on its nominations. Set by judgment. */
+export const FIXED_WEIGHTS: Record<string, number> = {
   "stale.missing-path": 3,
   "stale.work-landed": 3,
   "stale.worktree-gone": 2,
@@ -33,13 +35,15 @@ const WEIGHTS: Record<string, number> = {
 
 export type Suggestion = "merge" | "distill-or-archive" | "verify-against-code" | "compare" | "link-or-archive" | "refresh" | "split" | "keep";
 
-export function scoreNote(note: Note, findings: Finding[], prov: Provenance, now = new Date()): { score: number; action: Suggestion } {
+export function scoreNote(note: Note, findings: Finding[], prov: Provenance, now = new Date(), weights: Record<string, number> = FIXED_WEIGHTS): { score: number; action: Suggestion } {
   const has = (check: string) => findings.some((f) => f.check === check);
   let score = 0;
   // An "info" finding is context for the reader, not a reason to queue the note.
-  for (const check of new Set(findings.filter((f) => f.severity !== "info" || f.check === "structure.oversized").map((f) => f.check))) score += WEIGHTS[check] ?? 0;
+  for (const check of new Set(findings.filter((f) => f.severity !== "info" || f.check === "structure.oversized").map((f) => f.check))) score += weights[check] ?? 0;
   if (findings.some((f) => f.check === "stale.missing-path" && f.severity === "high")) score += 2;
   score += { A: 0, B: 0, C: 1, D: 2 }[prov.grade];
+  // Measured weights are fractions; one decimal is all the ranking needs.
+  score = Math.round(score * 10) / 10;
   // A note touched this week is in someone's hands: leave it to them, whatever the checks say.
   const fresh = +now - +new Date(note.modified && note.modified > note.mtime ? note.modified : note.mtime) < 7 * 86_400_000;
 
@@ -89,11 +93,14 @@ export type DecisionEvent = {
   /** For refresh: the claims that no longer hold, in the reader's words. */
   staleClaims?: string[];
   confidence?: "high" | "medium" | "low";
+  /** The checks that had fired on the note when it was ruled on. Absent on decisions logged before this was recorded. */
+  checks?: string[];
   by: string;
 };
 
+/** `backfill` completes an older decision with the checks a report of its day shows; the decision's own line is never rewritten. */
 export type ApplyEvent = {
-  event: "apply" | "restore" | "flag" | "unflag" | "relink";
+  event: "apply" | "restore" | "flag" | "unflag" | "relink" | "backfill";
   id: string;
   ts: string;
   project: string;
@@ -138,9 +145,147 @@ export function decide(cfg: Config, d: Omit<DecisionEvent, "event" | "id" | "ts"
   if (!existsSync(join(dir, rest.file))) throw new Error(`No such note: ${rest.file} in ${rest.project}`);
   if (rest.other && !existsSync(join(dir, rest.other))) throw new Error(`No such note: ${rest.other} in ${rest.project}`);
   if (rest.other === rest.file) throw new Error("A note cannot be merged into itself.");
+  // What had nominated the note is part of the record: it is how each check's precision is measured later.
+  rest.checks = rest.checks ? [...new Set(rest.checks)].sort() : firedChecks(cfg, rest.project, rest.file);
+  if (!rest.checks) delete rest.checks;
   const e: DecisionEvent = { event: "decide", id: newId(rest.file), ts: (now ?? new Date()).toISOString(), ...rest };
   append(cfg, e);
   return e;
+}
+
+/** The checks with a finding on this note in the index, or undefined when there is no index to ask. */
+export function firedChecks(cfg: Config, project: string, file: string): string[] | undefined {
+  if (!existsSync(join(cfg.dataDir, "index.sqlite"))) return undefined;
+  const db = openStore(cfg, { readonly: true });
+  try {
+    return (db.query("SELECT DISTINCT check_id FROM findings WHERE project = ? AND file = ? ORDER BY check_id").all(project, file) as Array<{ check_id: string }>).map((r) => r.check_id);
+  } finally {
+    db.close();
+  }
+}
+
+// ------------------------------------------------------------------------------------------------
+// Precision: how often a reader, having read the note, agreed that a check's nomination needed action.
+// ------------------------------------------------------------------------------------------------
+
+/** A check's measured precision replaces part of its fixed weight once this many of its nominations have been ruled on. */
+export const MIN_DECISIONS = 20;
+/** A check a reader always overrules still counts for something: at zero it could never be seen to improve. */
+export const MIN_WEIGHT = 0.5;
+const MAX_WEIGHT = 3;
+
+export type CheckPrecision = {
+  check: string;
+  /** Nominated notes a reader has ruled on. */
+  decisions: number;
+  /** Of those, the ones ruled anything other than keep. */
+  acted: number;
+  /** acted / decisions, 0 to 1. */
+  precision: number;
+  verdicts: Partial<Record<Action, number>>;
+  fixedWeight: number;
+  /** The weight the score uses: the fixed one until there are enough decisions, then half fixed, half measured. */
+  weight: number;
+  measured: boolean;
+};
+
+/**
+ * The decisions that count as a reader's judgment, each with the checks that had fired. A ruling that was
+ * replaced before `apply` ran (a distill logged again with a description, an archive taken back) is the same
+ * judgment said twice, or withdrawn: only the last one counts.
+ */
+function judgedDecisions(events: LedgerEvent[]): Array<DecisionEvent & { checks: string[] }> {
+  const applied = new Set(events.filter((e) => e.event === "apply" && e.decision).map((e) => (e as ApplyEvent).decision));
+  const backfilled = new Map<string, string[]>();
+  for (const e of events) if (e.event === "backfill" && e.decision && Array.isArray(e.detail.checks)) backfilled.set(e.decision, e.detail.checks as string[]);
+  const out: DecisionEvent[] = [];
+  const last = new Map<string, DecisionEvent>();
+  for (const e of events) {
+    if (e.event !== "decide") continue;
+    const key = `${e.project}\n${e.file}`;
+    const prev = last.get(key);
+    if (prev && EXECUTED.includes(prev.action) && !applied.has(prev.id)) out.splice(out.indexOf(prev), 1);
+    out.push(e);
+    last.set(key, e);
+  }
+  return out.flatMap((e) => {
+    const checks = e.checks ?? backfilled.get(e.id);
+    return checks ? [{ ...e, checks }] : [];
+  });
+}
+
+export function checkPrecision(cfg: Config): CheckPrecision[] {
+  const by = new Map<string, CheckPrecision>();
+  for (const d of judgedDecisions(readLedger(cfg))) {
+    for (const check of new Set(d.checks)) {
+      const fixed = FIXED_WEIGHTS[check] ?? 0;
+      const p = by.get(check) ?? { check, decisions: 0, acted: 0, precision: 0, verdicts: {}, fixedWeight: fixed, weight: fixed, measured: false };
+      p.decisions++;
+      if (d.action !== "keep") p.acted++;
+      p.verdicts[d.action] = (p.verdicts[d.action] ?? 0) + 1;
+      by.set(check, p);
+    }
+  }
+  for (const p of by.values()) {
+    p.precision = p.acted / p.decisions;
+    // A check with no fixed weight is on trial: it is reported, and counts only once code gives it a weight.
+    p.measured = p.decisions >= MIN_DECISIONS && p.fixedWeight > 0;
+    if (p.measured) p.weight = Math.max(MIN_WEIGHT, Math.round(((p.fixedWeight + MAX_WEIGHT * p.precision) / 2) * 10) / 10);
+  }
+  return [...by.values()].sort((a, b) => b.decisions - a.decisions || a.check.localeCompare(b.check));
+}
+
+/** The weight of every check as the score should use it today. */
+export function effectiveWeights(cfg: Config): Record<string, number> {
+  const out = { ...FIXED_WEIGHTS };
+  for (const p of checkPrecision(cfg)) if (p.measured) out[p.check] = p.weight;
+  return out;
+}
+
+export type Backfill = { recorded: Array<{ decision: string; file: string; date: string; checks: string[]; source: string }>; unresolved: Array<{ decision: string; file: string; date: string }> };
+
+/**
+ * Decisions logged before checks were stored: take them from the reading list a report of that day wrote
+ * (`reports/<date>/queue.jsonl`, the latest one not after the decision). A note that list does not hold had
+ * nothing counting against it. A decision with no such report is left as it is and reported.
+ */
+export function backfillChecks(cfg: Config, opts: { dryRun?: boolean; now?: Date } = {}): Backfill {
+  const events = readLedger(cfg);
+  const done = new Set(events.filter((e) => e.event === "backfill").map((e) => (e as ApplyEvent).decision));
+  const reportsDir = join(cfg.dataDir, "reports");
+  const days = listDir(reportsDir).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && existsSync(join(reportsDir, d, "queue.jsonl"))).sort();
+  const lists = new Map<string, Map<string, string[]>>();
+  const listOf = (day: string) => {
+    let m = lists.get(day);
+    if (m) return m;
+    m = new Map();
+    for (const line of readFileSync(join(reportsDir, day, "queue.jsonl"), "utf8").split("\n")) {
+      if (!line.trim()) continue;
+      try {
+        const o = JSON.parse(line);
+        m.set(`${o.project}\n${o.file}`, [...new Set((o.findings ?? []).map((f: { check: string }) => f.check))].sort() as string[]);
+      } catch {
+        // a damaged line holds nothing to take
+      }
+    }
+    lists.set(day, m);
+    return m;
+  };
+  const out: Backfill = { recorded: [], unresolved: [] };
+  for (const e of events) {
+    if (e.event !== "decide" || e.checks || done.has(e.id)) continue;
+    const date = e.ts.slice(0, 10);
+    const day = days.filter((d) => d <= date).pop();
+    if (!day) {
+      out.unresolved.push({ decision: e.id, file: e.file, date });
+      continue;
+    }
+    const checks = listOf(day).get(`${e.project}\n${e.file}`) ?? [];
+    const source = `reports/${day}/queue.jsonl`;
+    out.recorded.push({ decision: e.id, file: e.file, date, checks, source });
+    if (!opts.dryRun) append(cfg, { event: "backfill", id: newId(e.id), ts: (opts.now ?? new Date()).toISOString(), project: e.project, file: e.file, decision: e.id, detail: { checks, source } });
+  }
+  return out;
 }
 
 /** Decisions `apply` has yet to execute. A later decision on the same note replaces an earlier one. */

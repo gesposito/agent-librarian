@@ -25,6 +25,7 @@ A repeated option collects its values: `--stale "a" --stale "b"`.
 | [`scan`](#scan), [`schedule`](#schedule) | [`check`](#check) | [`flag`](#flag), [`unflag`](#unflag) | [`mcp`](#mcp) |
 | [`status`](#status), [`audit`](#audit) | [`tools`](#tools) | [`apply`](#apply) | [`help`](#help) |
 | [`queue`](#queue), [`note`](#note) | | [`restore`](#restore), [`relink`](#relink), [`backup`](#backup) | |
+| | | [`backfill`](#backfill) | |
 | [`unsaved`](#unsaved) | | | |
 
 ---
@@ -142,6 +143,18 @@ When the last scan is older than half the transcript retention period, a line st
 
 The `Pull-request states` line says where the pull-request findings come from: the last scan looked them up, or it reused the states of an earlier lookup, with its date.
 
+`status --checks` prints one row per check instead: of the notes that check had nominated and a reader then ruled on, how many were ruled anything other than `keep`.
+
+```
+$ librarian status --checks
+| check | notes ruled on | reader acted | share | verdicts | weight |
+| --- | --- | --- | --- | --- | --- |
+| stale.age | 20 | 5 | 25% | 15 keep, 3 refresh, 2 distill | 1.4 (fixed 2) |
+| stale.missing-path | 5 | 5 | 100% | 5 archive | 3 (fixed; 15 more to measure) |
+```
+
+The last column is what the check adds to a note's score. It is the fixed weight until twenty of the check's nominations have been ruled on. From then on it is half the fixed weight and half the share on the same 0-to-3 scale, and never less than 0.5. The next scan uses it. See [Concepts](concepts.md#the-reading-list).
+
 ### audit
 
 `status`, plus a dated report folder in the data folder.
@@ -155,7 +168,7 @@ Files written to `<data>/reports/<YYYY-MM-DD>/`:
 
 | File | Holds |
 | --- | --- |
-| `audit.md` | The summary and the top of the reading list, for a person. |
+| `audit.md` | The summary, the top of the reading list, and how often a reader agreed with each check, for a person. |
 | `audit.json` | The same numbers and the source inventory. |
 | `queue.jsonl` | Every note with a score, one per line, with its findings. |
 | `pending.md` | Every decision waiting for `apply`, with the exact text each note would become. Read this before applying. |
@@ -471,6 +484,18 @@ librarian backup
 ```
 
 Copy the project's memory folder to `<data>/backups/` now. `apply` does this by itself; use it before editing notes by hand.
+
+### backfill
+
+For decisions logged by a version of the kit that did not yet record which checks had fired.
+
+```
+librarian backfill [--dry-run]
+```
+
+Every decision now stores the checks that had a finding on the note when it was ruled on. For an older decision, `backfill` takes them from the reading list that `audit` wrote on that day or, failing that, on the latest day before it (`<data>/reports/<date>/queue.jsonl`). A note that list does not hold had nothing counting against it. A decision with no report on or before its day is left as it is and listed.
+
+The decision log is only appended to: each completed decision gets one new `backfill` line. Running it twice changes nothing. `--dry-run` lists what would be recorded.
 
 ---
 

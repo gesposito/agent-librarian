@@ -34,7 +34,7 @@ What the sources do not say, so that nobody looks for it there:
 | [M08](M08-mine-unsaved-lessons.md) | Mine lessons the user gave that nobody wrote down | used, in code; candidates not yet read |
 | [M09](M09-tool-usage-to-catalog.md) | Mine tool usage into a catalog grouped by intent | used, in code |
 | [M10](M10-one-api-three-wrappers.md) | One set of functions, three thin wrappers (code, CLI, MCP) | used, in code |
-| [M11](M11-validate-a-check-before-trusting-it.md) | Validate a check before trusting it | used, by hand |
+| [M11](M11-validate-a-check-before-trusting-it.md) | Validate a check before trusting it | used; precision is measured in code |
 | [M12](M12-bootstrap-a-new-machine.md) | Bootstrap a new machine | written; run once |
 
 ## Not yet done
@@ -45,7 +45,6 @@ Each is an OpenSpec change under `openspec/changes/` with its own proposal and t
 | --- | --- | --- |
 | `add-reflection-pass` | An offline pass that turns unsaved lessons and recent sessions into proposed notes | M08 finds candidates; nobody reads them yet |
 | `extend-staleness-sources` | Checks against code symbols and ticket states; reading other harnesses' memory stores | Paths and pull requests are the only ground truth checked so far |
-| `learn-from-verdicts` | Check weights that follow how often a reader agreed with the check | M11 is done by hand today |
 
 ## Follow-ups
 

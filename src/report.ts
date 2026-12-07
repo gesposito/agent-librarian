@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { catalogSummary, queue, status, tools, unsavedLessons, type QueueItem, type Status } from "./api.ts";
 import type { ToolEntry } from "./catalog.ts";
 import { ensureDataDir, memoryDir, type Config } from "./config.ts";
-import { distilledBody, inboundLinks, pendingDecisions } from "./librarian.ts";
+import { checkPrecision, distilledBody, inboundLinks, MIN_DECISIONS, pendingDecisions, type CheckPrecision } from "./librarian.ts";
 import { parseFrontmatter } from "./frontmatter.ts";
 import { inventory } from "./sources.ts";
 import { countBy, fmtBytes, isoDay } from "./util.ts";
@@ -37,6 +37,21 @@ const CHECK_MEANING: Record<string, string> = {
 const table = (head: string[], rows: Array<Array<string | number>>): string =>
   [`| ${head.join(" | ")} |`, `| ${head.map(() => "---").join(" | ")} |`, ...rows.map((r) => `| ${r.map((c) => String(c).replace(/\|/g, "\\|")).join(" | ")} |`)].join("\n");
 
+/** How often a reader who read the note agreed that a check's nomination needed action. */
+export function precisionTable(rows: CheckPrecision[]): string {
+  return table(
+    ["check", "notes ruled on", "reader acted", "share", "verdicts", "weight"],
+    rows.map((p) => [
+      p.check,
+      p.decisions,
+      p.acted,
+      `${Math.round(100 * p.precision)}%`,
+      Object.entries(p.verdicts).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${v} ${k}`).join(", "),
+      p.measured ? `${p.weight} (fixed ${p.fixedWeight})` : p.fixedWeight ? `${p.fixedWeight} (fixed; ${MIN_DECISIONS - p.decisions > 0 ? `${MIN_DECISIONS - p.decisions} more to measure` : "measured"})` : "0 (not scored)",
+    ]),
+  );
+}
+
 export function auditMarkdown(cfg: Config, s: Status, perProject: Map<string, QueueItem[]>, now: Date): string {
   const out: string[] = [`# Memory audit, ${isoDay(now)}`, ""];
   const w = s.window;
@@ -69,6 +84,12 @@ export function auditMarkdown(cfg: Config, s: Status, perProject: Map<string, Qu
         "",
       );
     }
+  }
+  const precision = checkPrecision(cfg);
+  if (precision.length) {
+    out.push("## How often a reader agreed with each check", "");
+    out.push(`Of the notes a check had nominated and a reader then ruled on, the share ruled anything other than keep. From ${MIN_DECISIONS} decisions on, a check's weight in the score is half its fixed weight and half this share on the same scale.`, "");
+    out.push(precisionTable(precision), "");
   }
   return out.join("\n");
 }

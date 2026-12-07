@@ -56,6 +56,7 @@ if (check.verdict !== "clear") console.log(check.advice);
 | `tools(cfg, { query?, intent?, kind?, status?, k? })` | `ToolEntry[]`: `name`, `kind`, `scope`, `intent`, `usage`, `status`, `invoke`. |
 | `catalogSummary(cfg)` | Counts by kind and intent, the window, and recommendations. |
 | `pendingDecisions(cfg, project?)` | Decisions `applyDecisions` has yet to execute. |
+| `checkPrecision(cfg)` | `CheckPrecision[]`: per check, the nominated notes ruled on, how many were ruled other than keep, the verdicts, the fixed weight and the weight in use. |
 
 Most read functions also accept `now` in their options, to compute ages as of another date.
 
@@ -64,7 +65,8 @@ Most read functions also accept `now` in their options, to compute ages as of an
 | Function | Effect |
 | --- | --- |
 | `await scan(cfg, { projects?, transcripts?, gh?, scheduled?, log? })` | Rebuilds the index in the data folder and appends to the scan log. `gh: true` looks up pull-request states; without it the remembered ones are used. Throws `api.ScanRunning` when another scan holds the lock; with `scheduled: true` it returns `{ skipped }` instead. |
-| `decide(cfg, { project, file, action, reason, by, evidence?, other?, lessons?, staleClaims?, confidence? })` | Appends a decision to the log. Throws without a reason. Does not write flags; the command line adds those. |
+| `decide(cfg, { project, file, action, reason, by, evidence?, other?, lessons?, staleClaims?, confidence? })` | Appends a decision to the log, with the checks that had a finding on the note. Throws without a reason. Does not write flags; the command line adds those. |
+| `backfillChecks(cfg, { dryRun? })` | For decisions logged without their checks: appends them from the report of that day. Returns what was recorded and what could not be. |
 | `flagNote(cfg, project, file, kind, text)` | Adds one flag line to the note. Returns `{ added, line }`. |
 | `unflagNote(cfg, project, file, kind?)` | Removes flags. Returns how many. |
 | `backupMemory(cfg, project)` | Writes a `.tgz` of the memory folder to the data folder. Returns its path. |

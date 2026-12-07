@@ -49,7 +49,7 @@ Without the install step, every command works as `bun run src/cli.ts <command>`.
 | `sources` | where knowledge sits, by layer |
 | `scan` | rebuild the index; digest new transcripts |
 | `schedule` | print the entry that runs an offline scan every day; you install it |
-| `status`, `audit` | the numbers; `audit` also writes the reports |
+| `status`, `audit` | the numbers; `audit` also writes the reports. `status --checks`: how often a reader agreed with each check |
 | `queue` | the reading list, most suspect first |
 | `note <file>` | one note: provenance, findings, flags, decisions |
 | `recall "<words>"` | search notes; hits carry age, grade and cautions. `--sessions` searches past prompts |
@@ -59,6 +59,7 @@ Without the install step, every command works as `bun run src/cli.ts <command>`.
 | `decide` | log a verdict with a reason; `--batch` takes a reader's file |
 | `flag`, `unflag` | a visible warning line in a note |
 | `apply`, `restore`, `backup` | execute pending decisions after a backup; undo one |
+| `backfill` | complete older decisions with the checks that had fired, from that day's report |
 | `relink` | point links that still lead to an archived note at another note |
 | `doctor` | check the setup |
 | `mcp` | the read-only MCP server on stdio |

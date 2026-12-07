@@ -102,6 +102,16 @@ A suggestion is a guess from the findings. Read the note before acting on it.
 
 A note leaves the list when you log a decision for it, and comes back when someone edits it.
 
+### Weights that follow the readers
+
+A check's weight starts as a guess. Each decision records which checks had a finding on the note, so the log shows how often a reader who read the note agreed that it needed something: the share of a check's nominations ruled anything other than `keep`. `librarian status --checks` and `audit.md` show that share for every check.
+
+Once twenty of a check's nominations have been ruled on, its weight becomes half the fixed weight and half the share on the same 0-to-3 scale. A check readers follow every time rises towards 3. A check they always overrule sinks, but never below 0.5: at zero its notes would stop being read and it could never be seen to improve.
+
+The share says whether the check was right that the note needed attention. It does not say what to do: the verdicts column shows that a check can be right every time about the fact and still never justify an archive.
+
+A ruling that was replaced before `apply` ran counts once, as its last form.
+
 ## Verdicts
 
 A verdict is what a reader decides after reading a note. Log it with `librarian decide`. Every verdict needs a reason.

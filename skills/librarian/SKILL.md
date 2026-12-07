@@ -91,7 +91,8 @@ Run one when asked to prune or audit, or when `librarian status` shows a long re
    Every decision needs a reason. It is the provenance of the change. For a distill, also give `description`: one line saying what the short note now holds. The harness uses a note's description to decide when to recall it, and the old one describes work in progress.
 
 6. **Show before you change.** `librarian audit` writes `pending.md` into the report folder: every pending change with the exact text each note would become. Give the user that path and wait. `librarian apply` rewrites and moves notes; run it only when the user has said to, and prefer `librarian apply <file>` for the first few.
-7. **After apply.** A distilled note keeps its index line: reword it if it speaks of work in progress. After a merge, links to the merged note follow it. After an archive they do not: `apply` lists the notes that still link to it, and the next scan marks them `structure.link-to-archived`. Decide where each link should go and run `librarian relink <archived.md> <target.md>`, or remove the link. `librarian restore <file>` undoes any single change.
+7. **After a pass.** `librarian status --checks` shows how often a reader agreed with each check. Tell the user which checks were mostly overruled: those are the ones to tighten.
+8. **After apply.** A distilled note keeps its index line: reword it if it speaks of work in progress. After a merge, links to the merged note follow it. After an archive they do not: `apply` lists the notes that still link to it, and the next scan marks them `structure.link-to-archived`. Decide where each link should go and run `librarian relink <archived.md> <target.md>`, or remove the link. `librarian restore <file>` undoes any single change.
 
 Do not apply while another session is in the middle of writing the same notes or the index. Do not delete a note by hand: an archive can be restored and a deletion cannot.
 

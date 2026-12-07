@@ -7,8 +7,10 @@
 2. Open ten of its findings. For each, decide by reading whether a person would agree.
 3. Find what the false alarms share and tighten the check. Do not add exceptions one by one; find the distinction the check was missing.
 4. Run again, look again.
-5. After a reading pass, compare the readers' verdicts with what each check suggested. That is the check's real precision. Feed it back into the check or its weight.
-6. Put each false alarm you fixed into the synthetic fixture, so it stays fixed.
+5. After a reading pass, compare the readers' verdicts with what each check had nominated. That is the check's real precision. The comparison is made by code: every decision records the checks that had fired on the note, and `librarian status --checks` gives, per check, the share of its nominations a reader ruled anything other than keep, with the verdicts that followed.
+6. Let the weight follow. From twenty rulings on, a check's weight in the score is half its fixed weight and half its measured share. Never let it reach zero: a check nobody reads cannot be seen to improve.
+7. Put each false alarm you fixed into the synthetic fixture, so it stays fixed.
+8. A new check starts with no weight. It is reported and listed, and counts toward the score only after its findings on real notes have been sampled.
 
 **First use.** Every check in this table was too broad in its first version.
 
@@ -21,20 +23,17 @@
 | pull-request state | matched the bare word "open" |
 | conflicting skill copies | the same name in two different repos is not a conflict |
 
-Precision against the first reading pass:
+Precision is no longer kept here as a table made by hand. `librarian status --checks` prints it from the decision log of the machine it runs on, and `librarian backfill` completes a pass that was logged before checks were recorded. What the first pass showed, in words: the missing-path check, before its last tightening, and the same-subject pairs were rarely what they suggested; near-duplicates were; and a project note whose work had landed needed attention every time, yet could rarely be archived outright.
 
-| Nomination | Reader agreed |
-| --- | --- |
-| missing path (before the last tightening) | rarely |
-| same-subject pair is a contradiction | rarely |
-| near-duplicate | yes |
-| project note's work has landed | every time |
-| ...and can therefore be archived outright | rarely |
-
-The last two rows are the reason no check is allowed to act: the check was right every time about the fact and wrong most of the time about what to do.
+That last pair is the reason no check is allowed to act, and the reason the table shows the verdicts beside the share: a check can be right every time about the fact and wrong most of the time about what to do.
 
 **Source.** [FOLD] "measure, change one thing at a time, and keep what holds up", said there of agent designs and applied here to checks. [OYI] deterministic code for what is deterministic, a reader for what is not.
 
-**Pitfalls.** A count going down is not proof. Open the findings that remain.
+**Commands.** `librarian status --checks` · `librarian backfill` · `librarian audit` (the table is in `audit.md`)
 
-**Code.** `test/fixture.ts`, `test/librarian.test.ts`
+**Pitfalls.**
+- A count going down is not proof. Open the findings that remain.
+- The share measures "needed attention", not "the suggestion was right". Read the verdicts column before changing what a check suggests.
+- A ruling logged twice before `apply` is one judgment. Count the last form only, or a pass that had to be re-logged doubles its checks.
+
+**Code.** `src/librarian.ts` (`checkPrecision`, `effectiveWeights`, `backfillChecks`), `test/fixture.ts`, `test/librarian.test.ts`

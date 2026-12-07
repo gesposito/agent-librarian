@@ -15,7 +15,7 @@ const api = await import("../src/api.ts");
 const { parseFrontmatter } = await import("../src/frontmatter.ts");
 const { extractRefs, extractLinks } = await import("../src/memory.ts");
 const { cliHeads, toolKeys } = await import("../src/transcripts.ts");
-const { removeIndexEntries, readFlags, readLedger, withDescription, archivedNotes } = await import("../src/librarian.ts");
+const { removeIndexEntries, readFlags, readLedger, withDescription, archivedNotes, effectiveWeights } = await import("../src/librarian.ts");
 const { buildRepoIndex, classifyPaths, similarPairs } = await import("../src/checks.ts");
 const { intentOf } = await import("../src/catalog.ts");
 const { resolveProjectPath } = await import("../src/config.ts");
@@ -439,6 +439,117 @@ describe("decisions are logged, reversible and need a reason", () => {
     expect(readFlags(parseFrontmatter(text).body)).toEqual([{ kind: "contradiction", date: "2026-12-04", text: "disagrees with reference_retry_limit_v2.md on the retry count" }]);
     expect(api.unflagNote(cfg, PROJECT, "reference_retry_limit.md", undefined, NOW)).toBe(1);
     expect(readFileSync(join(fx.memory, "reference_retry_limit.md"), "utf8")).not.toContain("librarian:");
+  });
+});
+
+describe("weights follow what readers ruled", () => {
+  const DAY = 86_400_000;
+  /** A data folder holding only a hand-made decision log. */
+  const withLog = (lines: Array<Record<string, unknown>>) => {
+    const dataDir = mkdtempSync(join(tmpdir(), "librarian-log-"));
+    writeFileSync(join(dataDir, "decisions.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    return { ...cfg, dataDir };
+  };
+  let n = 0;
+  const ruled = (action: string, checks: string[] | undefined, extra: Record<string, unknown> = {}) => {
+    n++;
+    return { event: "decide", id: `d${n}`, ts: new Date(+NOW + n * 1000).toISOString(), project: PROJECT, file: `note_${n}.md`, action, reason: "r", by: "test", checks, ...extra };
+  };
+
+  test("a decision records the checks that had fired on the note", () => {
+    const e = api.decide(cfg, { project: PROJECT, file: "reference_flaky_test.md", action: "keep", reason: "the paths moved, the claim holds", by: "test", now: NOW });
+    expect(e.checks).toEqual(["stale.age", "stale.missing-path"]);
+    expect(api.checkPrecision(cfg).find((p) => p.check === "stale.missing-path")).toMatchObject({ acted: 0, measured: false, weight: 3 });
+  });
+
+  test("precision is the share of nominated notes ruled anything other than keep, with the verdicts that followed", () => {
+    const log = withLog([
+      ...Array.from({ length: 15 }, () => ruled("keep", ["stale.age"])),
+      ...Array.from({ length: 3 }, () => ruled("refresh", ["stale.age", "stale.volatile-language"])),
+      ...Array.from({ length: 2 }, () => ruled("distill", ["stale.age", "stale.work-landed"])),
+      ...Array.from({ length: 5 }, () => ruled("archive", ["stale.missing-path"])),
+      ruled("keep", undefined),
+    ]);
+    try {
+      const table = api.checkPrecision(log);
+      expect(table[0]).toMatchObject({ check: "stale.age", decisions: 20, acted: 5, precision: 0.25, verdicts: { keep: 15, refresh: 3, distill: 2 }, fixedWeight: 2, measured: true });
+      // Half the fixed weight of 2, half of 25% on the 0-to-3 scale.
+      expect(table[0]!.weight).toBe(1.4);
+      // Five decisions are too few: the fixed weight stands.
+      expect(table.find((p) => p.check === "stale.missing-path")).toMatchObject({ decisions: 5, precision: 1, measured: false, weight: 3 });
+      expect(effectiveWeights(log)).toMatchObject({ "stale.age": 1.4, "stale.missing-path": 3, "duplicate.near": 3 });
+    } finally {
+      rmSync(log.dataDir, { recursive: true, force: true });
+    }
+  });
+
+  test("a check readers always overrule keeps a small weight, and one they always follow gains", () => {
+    const log = withLog([
+      ...Array.from({ length: 20 }, () => ruled("keep", ["structure.name-collision", "stale.unknown-new-check"])),
+      ...Array.from({ length: 20 }, () => ruled("merge", ["contradiction.candidate"], { other: "x.md" })),
+    ]);
+    try {
+      const w = effectiveWeights(log);
+      expect(w["structure.name-collision"]).toBe(0.5);
+      expect(w["contradiction.candidate"]).toBe(2.5);
+      // A check with no fixed weight is reported and stays out of the score.
+      expect(api.checkPrecision(log).find((p) => p.check === "stale.unknown-new-check")).toMatchObject({ decisions: 20, measured: false, weight: 0 });
+      expect(w["stale.unknown-new-check"]).toBeUndefined();
+    } finally {
+      rmSync(log.dataDir, { recursive: true, force: true });
+    }
+  });
+
+  test("a ruling replaced before apply counts once; one that was applied and ruled on again counts twice", () => {
+    const first = ruled("distill", ["stale.age"], { file: "again.md", lessons: [{ text: "x" }] });
+    const second = ruled("distill", ["stale.age"], { file: "again.md", lessons: [{ text: "x" }], description: "d" });
+    const applied = ruled("archive", ["stale.age"], { file: "twice.md" });
+    const later = ruled("keep", ["stale.age"], { file: "twice.md" });
+    const log = withLog([first, second, applied, { event: "apply", id: "a1", ts: NOW.toISOString(), project: PROJECT, file: "twice.md", decision: applied.id, detail: {} }, later]);
+    try {
+      expect(api.checkPrecision(log)[0]).toMatchObject({ check: "stale.age", decisions: 3, acted: 2, verdicts: { distill: 1, archive: 1, keep: 1 } });
+    } finally {
+      rmSync(log.dataDir, { recursive: true, force: true });
+    }
+  });
+
+  test("older decisions take their checks from the report of their day, and the log is only appended to", () => {
+    const early = ruled("keep", undefined, { ts: new Date(+NOW - 5 * DAY).toISOString(), file: "early.md" });
+    const listed = ruled("distill", undefined, { ts: NOW.toISOString(), file: "listed.md", lessons: [{ text: "x" }] });
+    const unlisted = ruled("keep", undefined, { ts: NOW.toISOString(), file: "unlisted.md" });
+    const log = withLog([early, listed, unlisted]);
+    try {
+      const day = join(log.dataDir, "reports", "2026-12-03");
+      mkdirSync(day, { recursive: true });
+      writeFileSync(join(day, "queue.jsonl"), JSON.stringify({ project: PROJECT, file: "listed.md", score: 5, findings: [{ check: "stale.work-landed" }, { check: "stale.age" }, { check: "stale.age" }] }) + "\n");
+      const before = readFileSync(join(log.dataDir, "decisions.jsonl"), "utf8");
+      expect(api.backfillChecks(log, { dryRun: true }).recorded).toHaveLength(2);
+      expect(readFileSync(join(log.dataDir, "decisions.jsonl"), "utf8")).toBe(before);
+
+      const res = api.backfillChecks(log, { now: NOW });
+      expect(res.recorded.map((r) => [r.file, r.checks, r.source])).toEqual([["listed.md", ["stale.age", "stale.work-landed"], "reports/2026-12-03/queue.jsonl"], ["unlisted.md", [], "reports/2026-12-03/queue.jsonl"]]);
+      expect(res.unresolved.map((u) => u.file)).toEqual(["early.md"]);
+      expect(readFileSync(join(log.dataDir, "decisions.jsonl"), "utf8").startsWith(before)).toBe(true);
+      expect(api.checkPrecision(log).map((p) => [p.check, p.decisions, p.acted])).toEqual([["stale.age", 1, 1], ["stale.work-landed", 1, 1]]);
+      // A second run finds nothing left to do.
+      expect(api.backfillChecks(log).recorded).toEqual([]);
+    } finally {
+      rmSync(log.dataDir, { recursive: true, force: true });
+    }
+  });
+
+  test("a scan scores with the measured weights", async () => {
+    const log = withLog(Array.from({ length: 20 }, (_, i) => ruled(i < 15 ? "keep" : "refresh", ["stale.age"])));
+    try {
+      await api.scan(log, { now: NOW });
+      const scored = api.queue(log, { project: PROJECT, top: 50, now: NOW });
+      // stale.age at 1.4 instead of 2, the missing path at 3 plus 2 for being all of the note's paths.
+      expect(scored.find((i) => i.file === "reference_flaky_test.md")!.score).toBe(6.4);
+      // Under the fixed weights that note scores 7. A note the measured check did not fire on is unchanged.
+      expect(scored.find((i) => i.file === "reference_importer_a.md")!.score).toBe(4);
+    } finally {
+      rmSync(log.dataDir, { recursive: true, force: true });
+    }
   });
 });
 
