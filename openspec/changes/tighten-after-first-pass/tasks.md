@@ -32,8 +32,8 @@
 
 ## 6. Flags
 
-- [ ] 6.1 `unflag <file> [kind] --text "<part>"` removes only the flags whose text contains it
-- [ ] 6.2 Tests; `docs/cli.md`, the skill
+- [x] 6.1 `unflag <file> [kind] --text "<part>"` removes only the flags whose text contains it
+- [x] 6.2 Tests; `docs/cli.md`, the skill
 
 ## 7. Runtime path
 

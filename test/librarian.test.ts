@@ -527,6 +527,18 @@ describe("decisions are logged, reversible and need a reason", () => {
     expect(api.unflagNote(cfg, PROJECT, "reference_retry_limit.md", undefined, NOW)).toBe(1);
     expect(readFileSync(join(fx.memory, "reference_retry_limit.md"), "utf8")).not.toContain("librarian:");
   });
+  test("one flag can be removed by a part of its text, and the others stay", () => {
+    const file = "reference_retry_limit.md";
+    const before = readFileSync(join(fx.memory, file), "utf8");
+    for (const claim of ["The limit is no longer 3.", "`src/queue.ts` moved to `src/core/queue.ts`.", "ACME-90 is closed."]) api.flagNote(cfg, PROJECT, file, "stale", claim, NOW);
+    // The reader fixed the path in the note: that one warning has done its work.
+    expect(api.unflagNote(cfg, PROJECT, file, "stale", NOW, "moved to `src/core/queue.ts`")).toBe(1);
+    expect(readFlags(parseFrontmatter(readFileSync(join(fx.memory, file), "utf8")).body).map((f) => f.text).sort()).toEqual(["ACME-90 is closed.", "The limit is no longer 3."]);
+    expect(api.unflagNote(cfg, PROJECT, file, undefined, NOW, "no such claim")).toBe(0);
+    expect(readLedger(cfg).flatMap((e) => (e.event === "unflag" ? [e.detail] : [])).at(-1)).toMatchObject({ kind: "stale", removed: 1, text: "moved to `src/core/queue.ts`" });
+    expect(api.unflagNote(cfg, PROJECT, file, "stale", NOW)).toBe(2);
+    expect(readFileSync(join(fx.memory, file), "utf8")).toBe(before);
+  });
 });
 
 describe("weights follow what readers ruled", () => {

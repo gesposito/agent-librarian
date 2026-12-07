@@ -444,8 +444,9 @@ async function main() {
 
     case "unflag": {
       const [file, kind] = args._;
-      if (!file) throw new Error("Usage: librarian unflag <file> [kind]");
-      return print(`Removed ${api.unflagNote(cfg, projectArg(cfg, args), file, kind as FlagKind | undefined)} flag(s).`);
+      if (!file) throw new Error('Usage: librarian unflag <file> [kind] [--text "<part of one flag>"]');
+      const removed = api.unflagNote(cfg, projectArg(cfg, args), file, kind as FlagKind | undefined, new Date(), str(args.text));
+      return print(removed || !str(args.text) ? `Removed ${removed} flag(s).` : `No flag on ${file} contains "${str(args.text)}". \`librarian note ${file}\` shows the flags it has.`);
     }
 
     case "apply": {

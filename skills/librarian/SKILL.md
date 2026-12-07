@@ -60,7 +60,7 @@ Run one when asked to prune or audit, or when `librarian status` shows a long re
    | Verdict | When | What `apply` does |
    | --- | --- | --- |
    | `keep` | Still true and useful. The finding was a false alarm. | Nothing. The note leaves the reading list until it is edited. |
-   | `refresh` | Worth keeping, but some claims no longer hold. | Nothing. Each stale claim is written into the note as a flag. Fix the note when you can, then `unflag`. |
+   | `refresh` | Worth keeping, but some claims no longer hold. | Nothing. Each stale claim is written into the note as a flag. Fix a claim in the note when you can, then remove its flag: `unflag <file> stale --text "<part of that flag>"`. |
    | `distill` | The work is over; a few lessons in a long note are worth keeping. | Rewrites the note in place with the lessons; archives the full text. |
    | `merge` | Another note covers the same thing. | Appends what is unique to the other note; archives this one. |
    | `archive` | Nothing here is still needed, or it all lives elsewhere. | Moves the note out and removes its index entries. |

@@ -638,14 +638,16 @@ export function flagNote(cfg: Config, project: string, file: string, kind: FlagK
   return { added: true, line };
 }
 
-export function unflagNote(cfg: Config, project: string, file: string, kind?: FlagKind, now = new Date()): number {
+/** Remove flags from a note: all of them, those of one kind, or with `text` only those whose text contains it. */
+export function unflagNote(cfg: Config, project: string, file: string, kind?: FlagKind, now = new Date(), text?: string): number {
   const path = join(memoryDir(cfg, project), file);
   const lines = readFileSync(path, "utf8").split("\n");
   const kept: string[] = [];
+  const part = text?.replace(/\s+/g, " ").trim().toLowerCase();
   let removed = 0;
   for (let i = 0; i < lines.length; i++) {
     const m = lines[i]!.match(FLAG_LINE);
-    if (m && (!kind || m[1] === kind)) {
+    if (m && (!kind || m[1] === kind) && (!part || m[3]!.toLowerCase().includes(part))) {
       removed++;
       if (lines[i + 1]?.trim() === "") i++;
       continue;
@@ -654,7 +656,7 @@ export function unflagNote(cfg: Config, project: string, file: string, kind?: Fl
   }
   if (removed) {
     writeKeepingAge(path, kept.join("\n"));
-    append(cfg, { event: "unflag", id: newId(file), ts: now.toISOString(), project, file, detail: { kind: kind ?? "all", removed } });
+    append(cfg, { event: "unflag", id: newId(file), ts: now.toISOString(), project, file, detail: { kind: kind ?? "all", removed, ...(part ? { text: part } : {}) } });
   }
   return removed;
 }

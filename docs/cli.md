@@ -435,10 +435,15 @@ The line goes under the frontmatter. The same flag is not added twice. The note 
 ### unflag
 
 ```
-librarian unflag <file> [kind]
+librarian unflag <file> [kind] [--text "<part of one flag>"]
 ```
 
-Removes the note's flags, or only those of one kind.
+Removes the note's flags, or only those of one kind. With `--text`, only the flags whose text contains it: after a refresh, each stale claim is its own flag, and each is removed when that claim is fixed.
+
+```
+$ librarian unflag reference_retry_limit.md stale --text "moved to"
+Removed 1 flag(s).
+```
 
 ### apply
 
