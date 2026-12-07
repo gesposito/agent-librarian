@@ -20,6 +20,7 @@ import { daysBetween, isoDay, tokens } from "./util.ts";
 export { loadConfig } from "./config.ts";
 export { scan, readScanLog, ScanRunning } from "./scan.ts";
 export { scheduleEntry } from "./schedule.ts";
+export { hookConfig, memoryWriteAdvice, readHookLog } from "./hook.ts";
 export { applyDecisions, backupMemory, decide, flagNote, relinkNotes, restoreNote, unflagNote, pendingDecisions } from "./librarian.ts";
 
 export type FindingRow = { project: string; file: string; check: string; severity: string; detail: string; related: string[] };
@@ -310,8 +311,24 @@ export function recallPrompts(cfg: Config, query: string, opts: { k?: number } =
   }
 }
 
+/** clear: write it. update-existing: one note on file covers the subject. read-first: notes on file may collide. */
+export type DraftVerdict = "clear" | "update-existing" | "read-first";
+
 export type DraftCheck = {
-  related: Array<{ file: string; name: string | null; description: string | null; ageDays: number; why: string[]; overlap: number }>;
+  verdict: DraftVerdict;
+  related: Array<{
+    file: string;
+    name: string | null;
+    description: string | null;
+    ageDays: number;
+    grade: string;
+    /** Flag lines a reader left on the note, as "kind date: text". */
+    flags: string[];
+    why: string[];
+    overlap: number;
+    /** Share of the draft's distinct words that the note also uses, 0 to 1. */
+    wording: number;
+  }>;
   advice: string;
 };
 
@@ -319,7 +336,7 @@ export type DraftCheck = {
  * Run before writing a note. New information that collides with old must update the old note or be
  * flagged against it; a second note saying something different is how a memory starts to contradict itself.
  */
-export function checkDraft(cfg: Config, draft: string, opts: { project?: string; k?: number; now?: Date } = {}): DraftCheck {
+export function checkDraft(cfg: Config, draft: string, opts: { project?: string; k?: number; now?: Date; exclude?: string } = {}): DraftCheck {
   const db = open(cfg);
   try {
     const now = opts.now ?? new Date();
@@ -327,10 +344,14 @@ export function checkDraft(cfg: Config, draft: string, opts: { project?: string;
     const refs = extractRefs(draft);
     const mine = new Set([...refs.prs.map((p) => `#${p}`), ...refs.tickets, ...refs.shas, ...refs.paths]);
     const scope = project ? "AND notes_fts.project = ?" : "";
-    const lexical = db
-      .query(`SELECT n.*, bm25(notes_fts, 0, 0, 6, 4, 1) rank FROM notes_fts JOIN notes n ON n.project = notes_fts.project AND n.file = notes_fts.file WHERE notes_fts MATCH ? ${scope} ORDER BY rank LIMIT 30`)
-      .all(...([ftsAny(tokens(draft).slice(0, 60).join(" ")), ...(project ? [project] : [])] as any[])) as any[];
-    const all = mine.size ? (db.query(`SELECT * FROM notes WHERE kind = 'note' ${project ? "AND project = ?" : ""}`).all(...(project ? [project] : [])) as any[]) : [];
+    // A new version of a note always overlaps the version on file: the caller names it and it is left out.
+    const others = (rows: any[]) => (opts.exclude ? rows.filter((r) => r.file !== opts.exclude) : rows);
+    const lexical = others(
+      db
+        .query(`SELECT n.*, bm25(notes_fts, 0, 0, 6, 4, 1) rank FROM notes_fts JOIN notes n ON n.project = notes_fts.project AND n.file = notes_fts.file WHERE notes_fts MATCH ? ${scope} ORDER BY rank LIMIT 30`)
+        .all(...([ftsAny(tokens(draft).slice(0, 60).join(" ")), ...(project ? [project] : [])] as any[])) as any[],
+    );
+    const all = mine.size ? others(db.query(`SELECT * FROM notes WHERE kind = 'note' ${project ? "AND project = ?" : ""}`).all(...(project ? [project] : [])) as any[]) : [];
 
     const scored = new Map<string, { row: any; why: string[]; overlap: number }>();
     lexical.forEach((row, i) => {
@@ -350,16 +371,41 @@ export function checkDraft(cfg: Config, draft: string, opts: { project?: string;
     const ranked = [...scored.values()].sort((a, b) => b.overlap - a.overlap);
     // Once a note clearly on the same subject is found, weaker word matches are noise: leave them out.
     const kept = ranked.some(isStrong) ? ranked.filter((r) => isStrong(r) || r.overlap >= 0.7) : ranked;
-    const related = kept
-      .slice(0, opts.k ?? 6)
-      .map(({ row, why, overlap }) => ({ file: row.file, name: row.name, description: row.description, ageDays: daysBetween(row.touched, now), why, overlap: Math.round(overlap * 100) / 100 }));
-    const strong = related.filter(isStrong);
-    const advice = !related.length
-      ? "Nothing on file overlaps this draft. Write it as a new note, with how you know it and today's date."
-      : strong.length
-        ? `Read ${strong.map((r) => r.file).join(", ")} first. If the draft agrees, update that note. If it disagrees, do not write a second version: update the old note and say what changed and why, or flag the contradiction on both.`
-        : "Loosely related notes exist. Skim the top ones; link to them with [[name]] instead of repeating what they say.";
-    return { related, advice };
+    const words = new Set(tokens(draft));
+    const wordingOf = (row: any): number => {
+      if (!words.size) return 0;
+      const theirs = new Set(tokens(`${row.name ?? ""} ${row.description ?? ""} ${row.body ?? ""}`));
+      let shared = 0;
+      for (const w of words) if (theirs.has(w)) shared++;
+      return Math.round((100 * shared) / words.size) / 100;
+    };
+    const related = kept.slice(0, opts.k ?? 6).map(({ row, why, overlap }) => ({
+      file: row.file as string,
+      name: row.name as string | null,
+      description: row.description as string | null,
+      ageDays: daysBetween(row.touched, now),
+      grade: String(JSON.parse(row.provenance).grade ?? "?"),
+      flags: readFlags(String(row.body ?? "")).map((f) => `${f.kind} ${f.date}: ${f.text}`),
+      why,
+      overlap: Math.round(overlap * 100) / 100,
+      wording: wordingOf(row),
+    }));
+    // Ranking first by wording is not evidence: some note always ranks first. A note is worth reading when it
+    // names something the draft names, or uses half of the draft's words. It covers the subject when it does
+    // both, or uses nearly all of them.
+    const names = (r: { why: string[] }) => r.why.some((w) => w.startsWith("also about"));
+    const strong = related.filter((r) => names(r) || r.wording >= 0.5);
+    const covers = strong.filter((r) => (names(r) && r.wording >= 0.5) || r.wording >= 0.75);
+    const verdict: DraftVerdict = covers.length ? "update-existing" : strong.length ? "read-first" : "clear";
+    const advice =
+      verdict === "update-existing"
+        ? `${covers.map((r) => r.file).join(", ")} already ${covers.length > 1 ? "cover" : "covers"} this subject. Update ${covers.length > 1 ? "the one that fits" : "that note"}; do not write a second version. If the draft disagrees with it, say in the old note what changed and why, or flag the contradiction on both.`
+        : verdict === "read-first"
+          ? `Read ${strong.map((r) => r.file).join(", ")} first. If the draft agrees, update that note. If it disagrees, do not write a second version: update the old note and say what changed and why, or flag the contradiction on both.`
+          : related.length
+            ? "Loosely related notes exist. Skim the top ones; link to them with [[name]] instead of repeating what they say."
+            : "Nothing on file overlaps this draft. Write it as a new note, with how you know it and today's date.";
+    return { verdict, related, advice };
   } finally {
     db.close();
   }

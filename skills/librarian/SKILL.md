@@ -28,6 +28,8 @@ If a command says there is no index, run `librarian scan` first. Run `librarian 
    - no passing state ("in progress", "waiting on review") without the date it was true.
 5. Link it from the index, with a line short enough to keep the index under its load limit.
 
+If the write-time hook is installed, the result of writing a note may carry a line that starts with `librarian:` and names notes already on file. Treat it as step 2 or 3 arriving late: read the notes it names, keep one note on the subject, and remove or fold in the one you just wrote. The hook never blocks, so acting on it is up to you.
+
 ## When you recall a note
 
 `librarian recall "<words>"` returns notes with their age, provenance grade (A to D), open findings and flags. Treat them as part of the answer:

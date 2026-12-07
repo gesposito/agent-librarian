@@ -455,7 +455,7 @@ export function restoreNote(cfg: Config, project: string, file: string, now = ne
 // ------------------------------------------------------------------------------------------------
 
 export type FlagKind = "stale" | "contradiction" | "unverified";
-const FLAG_LINE = /^> \[librarian:(stale|contradiction|unverified) (\d{4}-\d{2}-\d{2})\] (.*)$/;
+export const FLAG_LINE = /^> \[librarian:(stale|contradiction|unverified) (\d{4}-\d{2}-\d{2})\] (.*)$/;
 
 export function readFlags(body: string): Array<{ kind: FlagKind; date: string; text: string }> {
   return body

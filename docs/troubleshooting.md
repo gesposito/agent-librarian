@@ -100,6 +100,20 @@ They match no intent rule. Add rules for your own tools; see [Configuration](con
 **Two skills are reported as `diverged`.**
 Two copies with different text are visible to one session: a project copy and a global one, or two in the same scope. Which one runs depends on load order. Keep one and link the other to it.
 
+## The write-time hook
+
+**The agent never mentions the hook's advice.**
+The hook says nothing when the check is clear. Look at `hook.jsonl` in the data folder: a line per memory write means it runs. No lines: check that the entries are in the `hooks` object of the harness settings, that the paths in `command` exist, and that the `if` pattern matches where your memory folders are. Starting the harness with its debug option shows which hooks matched.
+
+**The hook says "this machine has no index yet".**
+Run `librarian scan`.
+
+**The hook names a note that was archived, or misses one written today.**
+It compares the draft with the index, which is as old as the last scan. Run `librarian scan --no-transcripts`, or install the schedule.
+
+**The advice is wrong too often.**
+The thresholds are first guesses. Read the lines in `hook.jsonl`, and turn the hook off by removing its entries if it costs more attention than it saves.
+
 ## The MCP server
 
 **The tools do not appear in my client.**

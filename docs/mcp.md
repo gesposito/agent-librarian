@@ -102,21 +102,25 @@ Returns:
 
 ```json
 {
+  "verdict": "update-existing",
   "related": [
     {
       "file": "reference_retry_limit_v2.md",
       "name": "retry-limit-later",
       "description": "Queue retry limit after the incident",
       "ageDays": 9,
+      "grade": "B",
+      "flags": [],
       "why": ["similar wording (rank 1)", "also about #1410, ACME-90"],
-      "overlap": 3
+      "overlap": 3,
+      "wording": 1
     }
   ],
-  "advice": "Read reference_retry_limit_v2.md, reference_retry_limit.md first. If the draft agrees, update that note. If it disagrees, do not write a second version: update the old note and say what changed and why, or flag the contradiction on both."
+  "advice": "reference_retry_limit_v2.md, reference_retry_limit.md already cover this subject. Update the one that fits; do not write a second version. If the draft disagrees with it, say in the old note what changed and why, or flag the contradiction on both."
 }
 ```
 
-Follow `advice`. An empty `related` means it is clear to write.
+`verdict` is `update-existing`, `read-first` or `clear`. Follow `advice`. `wording` is the share of the draft's distinct words that the note also uses; `flags` are the warnings readers left on the note.
 
 ## find_tool
 

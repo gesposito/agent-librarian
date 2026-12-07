@@ -7,13 +7,20 @@
 2. Return one of three verdicts: clear to write; a note on this subject exists, update it; these notes may collide, read them first.
 3. Return each overlapping note with its age, grade and flags, so the writer can tell an old weak note from a fresh strong one.
 4. Put the write-time rules where the writer reads them, in the skill: one fact per note, absolute dates, cite what the fact rests on, say how it was verified, no passing state without its date.
+5. Do not rely on the writer remembering step 1. Register the check as a hook the harness runs on every write to a memory folder. The hook advises and never blocks: a wrong nomination must not stop a session, and a failure of the hook must not fail the write.
+6. Say nothing when the check is clear. Advice on every write is advice nobody reads.
+7. Log each firing, without the note's text: the verdict and the notes named. Reading the log is how the thresholds are judged.
 
-**Commands.** `librarian check <file | ->` · MCP tool `check_before_write`
+**Commands.** `librarian check <file | ->` · MCP tool `check_before_write` · `bun bin/install.ts` (prints the hook entries) · `hook.jsonl` in the data folder
 
 **Source.** [OYI] contradiction checks "when new information collides with old": the collision happens at write time. [FOLD] move a needed precondition into the tool, which "returns an instruction the model can act on".
 
-**First use.** Not yet in real use. The check exists and is tested on synthetic notes; nothing forces a session to run it. See the `add-write-time-hook` change.
+**First use.** The check and the hook are tested on synthetic notes. The hook has not yet run on real ones: what twenty real firings show is to be added here (see the follow-ups in [BACKLOG](BACKLOG.md)).
 
-**Pitfalls.** A check the agent has to remember is a check that is skipped. Until a hook enforces it, the skill's description must name "before writing a memory note" as a trigger.
+**Pitfalls.**
+- A check the agent has to remember is a check that is skipped. The skill's description still names "before writing a memory note" as a trigger, for harnesses without hooks.
+- Ranking first by wording is not evidence: some note always ranks first. The first version counted it, and would have advised on nearly every write. A note is named only when it shares a reference with the draft or half of its words.
+- The harness delivers a hook's context with the result of the tool call. The advice therefore arrives after the note is written, and asks the agent to fold it into the older one. Advice before the write would need a hook that blocks, which this kit rules out.
+- The hook reads the index, so it is as current as the last scan.
 
-**Code.** `src/api.ts` (`checkDraft`), `src/mcp.ts`
+**Code.** `src/api.ts` (`checkDraft`), `src/hook.ts`, `bin/hook-memory-write.ts`, `src/mcp.ts`

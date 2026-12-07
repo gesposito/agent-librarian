@@ -273,17 +273,27 @@ echo "draft text" | librarian check -
 
 ```
 $ librarian check draft.md
-reference_retry_limit_v2.md  (9d old)
+reference_retry_limit_v2.md  (9d old, grade B)
     Queue retry limit after the incident
     similar wording (rank 1); also about #1410, ACME-90
-reference_retry_limit.md  (94d old)
+reference_retry_limit.md  (94d old, grade B)
     Queue retry limit
     similar wording (rank 2); also about #1410, ACME-90
 
-Read reference_retry_limit_v2.md, reference_retry_limit.md first. If the draft agrees, update that note. If it disagrees, do not write a second version: update the old note and say what changed and why, or flag the contradiction on both.
+reference_retry_limit_v2.md, reference_retry_limit.md already cover this subject. Update the one that fits; do not write a second version. If the draft disagrees with it, say in the old note what changed and why, or flag the contradiction on both.
 ```
 
-The last paragraph is the advice. There are three: nothing overlaps, write it; read these first; loosely related notes exist, link to them.
+The last paragraph is the advice. With `--json` the result also carries a `verdict`:
+
+| Verdict | Means |
+| --- | --- |
+| `update-existing` | A note on file names something the draft names and uses at least half of its words, or uses three quarters of them. Update that note. |
+| `read-first` | A note names something the draft names, or uses half of its words. Read it before writing. |
+| `clear` | Neither. Loosely related notes may still be listed, to link to. |
+
+Ranking first by wording is not a reason by itself: some note always ranks first.
+
+The same check runs by itself when a session writes a memory note, once you have added the [write-time hook](configuration.md#the-write-time-hook).
 
 ### tools
 

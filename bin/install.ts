@@ -4,13 +4,15 @@
  *   1. a link to the skill in the harness's skill folder,
  *   2. a `librarian` command in ~/.local/bin,
  *   3. an empty machine config, if there is none.
- * The MCP server is the user's choice, so its registration command is printed, not run.
+ * The MCP server and the write-time hook are the user's choice: both change the harness configuration, so
+ * what to add is printed and nothing is registered.
  *
  *   bun bin/install.ts [--dry-run] [--uninstall]
  */
 import { chmodSync, existsSync, lstatSync, mkdirSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { configPath, loadConfig } from "../src/config.ts";
+import { hookConfig } from "../src/hook.ts";
 import { HOME, tildify } from "../src/util.ts";
 
 const kit = resolve(import.meta.dir, "..");
@@ -53,7 +55,10 @@ if (!uninstall && !dryRun) chmodSync(cli, 0o755);
 link(cli, join(HOME, ".local", "bin", "librarian"));
 
 const config = configPath();
-if (uninstall) say("kept", `${tildify(config)} and ${tildify(cfg.dataDir)} hold your settings and data; delete them yourself if you mean to`);
+if (uninstall) {
+  say("kept", `${tildify(config)} and ${tildify(cfg.dataDir)} hold your settings and data; delete them yourself if you mean to`);
+  say("note", `if you added the write-time hook or the schedule, remove them yourself: the hook entries that run bin/hook-memory-write.ts in ${tildify(join(cfg.claudeHome, "settings.json"))}, and the entry from \`librarian schedule\``);
+}
 else if (existsSync(config)) say("ok", `machine config at ${tildify(config)}`);
 else
   act(`write an empty machine config at ${tildify(config)}`, () => {
@@ -72,5 +77,14 @@ Next:
 Optional, for harnesses that cannot run shell commands. This registers the read-only MCP server for your user;
 it is printed here and not run, because it changes your harness configuration:
   claude mcp add --scope user librarian -- bun run ${cli} mcp
+
+Optional: check every memory note against the notes on file at the moment a session writes it. The hook
+only advises, never blocks a write, and is started for files in a memory folder only. Merge this into the
+"hooks" object of ${tildify(join(cfg.claudeHome, "settings.json"))} (printed, not written). To turn it off,
+take the two entries out again.
+${JSON.stringify(hookConfig(cfg, { kit }), null, 2).split("\n").map((l) => `  ${l}`).join("\n")}
+
+Optional: let the machine run a scan every day, so session evidence is digested before the harness deletes it:
+  librarian schedule
 `);
 }

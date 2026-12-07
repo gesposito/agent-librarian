@@ -82,6 +82,7 @@ Everything the kit derives from your machine. It holds private text. Keep it out
 | --- | --- | --- |
 | `index.sqlite` | The index. | Notes and the catalog are rebuilt by `scan`. Session digests of transcripts that no longer exist are not: deleting the index loses them. |
 | `decisions.jsonl` | The decision log, one event per line, append-only. | No. It is the record of every change and what `restore` reads. |
+| `hook.jsonl` | One line per firing of the write-time hook on a memory file: time, project, file name, verdict, notes named, milliseconds. No note text. | Yes. |
 | `scans.jsonl` | One line per scan: when, scheduled or not, transcripts read, digests added and marked as deleted. | Yes. `doctor` then no longer knows when a scheduled scan last ran. |
 | `scan-schedule.log` | What the scheduled scan printed: one line per run, and any error. | Yes. |
 | `scan.lock` | Present while a scan runs. | Only when no scan is running. A lock whose process is gone is cleared by the next scan. |
@@ -96,6 +97,40 @@ mkdir /tmp/restore && tar -xzf <backup>.tgz -C /tmp/restore
 ```
 
 and copy what you need from `/tmp/restore/memory/`.
+
+## The write-time hook
+
+A hook is a command your harness runs at a set moment. This one runs before a `Write` or `Edit` of a file in a memory folder. It runs the [draft check](cli.md#check) on the new text and hands the agent the result with the result of the write:
+
+- a note on the subject is already on file: the agent is told which, with its age, grade and flags, and to keep one note;
+- a note names the same pull request, ticket or file: the agent is told to read it;
+- nothing overlaps: the hook says nothing.
+
+It changes no file and makes no decision about the write. If it fails for any reason, it exits quietly and the write goes ahead. An index (`MEMORY.md`, `index_*`), a file outside a memory folder, and an edit that only adds or removes a flag line are skipped. A rewrite of an existing note is compared with the other notes.
+
+**Turn it on.** `bun bin/install.ts` prints the entries with your paths filled in. Merge them into the `hooks` object of `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          { "type": "command", "if": "Write(~/.claude/projects/*/memory/*.md)", "command": "/path/to/bun run /path/to/agent-librarian/bin/hook-memory-write.ts", "timeout": 10 },
+          { "type": "command", "if": "Edit(~/.claude/projects/*/memory/*.md)", "command": "/path/to/bun run /path/to/agent-librarian/bin/hook-memory-write.ts", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}
+```
+
+There are two entries because an `if` filter names one tool. The filter keeps the harness from starting the script for any other file. If your settings already have a `PreToolUse` list, add the group to it.
+
+**Turn it off.** Remove the two entries. Nothing else depends on them.
+
+**See what it did.** Each firing on a memory file is a line in `hook.jsonl` in the data folder. The hook needs an index: run `librarian scan` first, and keep it fresh with [`librarian schedule`](cli.md#schedule), because the hook compares a draft with the notes as they were at the last scan.
 
 ## Moving to another machine
 

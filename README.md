@@ -74,6 +74,7 @@ Without the install step, every command works as `bun run src/cli.ts <command>`.
 ## Folders
 
 - `src/`: the code. `api.ts` is the interface; `cli.ts` and `mcp.ts` are thin wrappers over it.
+- `bin/`: the install script, and the write-time hook the harness can run when a session writes a memory note.
 - `docs/`: how to use it, for people and for agents handed it as a tool.
 - `skills/librarian/`: the procedure an agent follows: write-time rules, what to do with a disagreement, the steps of a librarian pass.
 - `methods/`: the backlog of methods used, one card each, with what its first use showed. Start at `methods/BACKLOG.md`; `M12` bootstraps a new machine.

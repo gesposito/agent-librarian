@@ -5,10 +5,11 @@ The draft check finds an existing note or a likely collision before a new note i
 ## What Changes
 
 - Add a hook script that the harness runs before a file under a project's memory folder is written or edited.
-- The hook runs the draft check on the text about to be written and returns its advice to the agent: clear, update the existing note, or read these first.
+- The hook runs the draft check on the text about to be written and returns its advice to the agent with the result of the write: update the existing note, or read these first. When the check is clear it says nothing.
+- The draft check returns its verdict as a value, and the age, grade and flags of each note it names, as its requirement already said it should.
 - The hook advises and does not block, so a wrong nomination never stops a session.
 - The install script prints the hook configuration to add; it does not edit harness settings.
-- Record how often the advice changed what was written, to judge whether the hook earns its place.
+- Log each firing, without the note's text, so the advice can be judged after two weeks of use.
 
 ## Capabilities
 
@@ -22,6 +23,6 @@ None.
 
 ## Impact
 
-- New `bin/hook-memory-write.ts`. Uses `checkDraft` from `src/api.ts`.
-- One line in the harness's hook settings, added by the owner.
-- Adds a few hundred milliseconds to each memory write.
+- New `bin/hook-memory-write.ts` and `src/hook.ts`. Uses `checkDraft` from `src/api.ts`, which gains a verdict.
+- Two entries in the harness's hook settings, added by the owner.
+- Adds the start-up time of the runtime to each memory write, and nothing to other writes.

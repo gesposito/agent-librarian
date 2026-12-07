@@ -30,7 +30,7 @@ What the sources do not say, so that nobody looks for it there:
 | [M04](M04-deterministic-staleness-checks.md) | Staleness checks that can be re-run | used, in code |
 | [M05](M05-contradictions-nominate-read-flag.md) | Contradictions: nominate, read, flag | used, in code |
 | [M06](M06-librarian-pass.md) | The librarian pass: queue, read, decide, apply, restore | used, in code; first pass done |
-| [M07](M07-write-time-check.md) | Check a draft before writing it | used, in code; not yet enforced |
+| [M07](M07-write-time-check.md) | Check a draft before writing it | used, in code; a hook runs it, once the owner adds the hook |
 | [M08](M08-mine-unsaved-lessons.md) | Mine lessons the user gave that nobody wrote down | used, in code; candidates not yet read |
 | [M09](M09-tool-usage-to-catalog.md) | Mine tool usage into a catalog grouped by intent | used, in code |
 | [M10](M10-one-api-three-wrappers.md) | One set of functions, three thin wrappers (code, CLI, MCP) | used, in code |
@@ -43,7 +43,6 @@ Each is an OpenSpec change under `openspec/changes/` with its own proposal and t
 
 | Change | What it adds | Why it is next |
 | --- | --- | --- |
-| `add-write-time-hook` | A hook that runs the draft check whenever a session writes a memory note | M07 only helps when the agent remembers to run it |
 | `add-reflection-pass` | An offline pass that turns unsaved lessons and recent sessions into proposed notes | M08 finds candidates; nobody reads them yet |
 | `extend-staleness-sources` | Checks against code symbols and ticket states; reading other harnesses' memory stores | Paths and pull requests are the only ground truth checked so far |
 | `learn-from-verdicts` | Check weights that follow how often a reader agreed with the check | M11 is done by hand today |
@@ -54,6 +53,7 @@ Evidence that only time can give. Each is added to the card named when it exists
 
 | After | Do | Card |
 | --- | --- | --- |
+| two weeks with the write-time hook on | read twenty firings in `hook.jsonl` and say whether the advice was mostly right, and what the thresholds should be | [M07](M07-write-time-check.md) |
 | a month of scheduled scans | say in the first-use paragraph whether a run was ever missed and what the scan log showed | [M02](M02-digest-transcripts-before-they-expire.md) |
 
 ## Adding a method

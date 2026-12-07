@@ -272,7 +272,7 @@ async function main() {
       const draft = src === "-" ? await Bun.stdin.text() : readFileSync(src, "utf8");
       const res = api.checkDraft(cfg, draft, { project: projectArg(cfg, args) });
       if (json) return print(res);
-      for (const r of res.related) console.log(`${r.file}  (${r.ageDays}d old)\n    ${r.description ?? ""}\n    ${r.why.join("; ")}`);
+      for (const r of res.related) console.log(`${r.file}  (${r.ageDays}d old, grade ${r.grade})\n    ${r.description ?? ""}\n    ${r.why.join("; ")}${r.flags.map((f) => `\n    ! flagged ${f}`).join("")}`);
       console.log(`\n${res.advice}`);
       return;
     }

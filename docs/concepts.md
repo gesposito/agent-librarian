@@ -137,6 +137,6 @@ Kinds: `stale`, `contradiction`, `unverified`. A flag warns the next reader, whe
 | `apply` | archive, demote, merge, distill, after a backup of the whole memory folder | `restore <file>`; the backup is a last resort |
 | `relink` | changes the target of links to an archived note | `relink` back, once the note is restored, or edit the links |
 
-Everything else only reads your files and writes to the data folder.
+Everything else only reads your files and writes to the data folder. That includes the write-time hook: it runs the draft check when a session writes a note, tells the agent what it found, and changes nothing.
 
 `apply` skips a note that was edited after its verdict was logged, because the verdict was about an older text.

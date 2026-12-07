@@ -29,7 +29,7 @@ Check a draft and stop if a note on the subject exists:
 
 ```ts
 const check = api.checkDraft(cfg, draftText);
-if (check.related.length) console.log(check.advice);
+if (check.verdict !== "clear") console.log(check.advice);
 ```
 
 ## Read
@@ -47,7 +47,10 @@ if (check.related.length) console.log(check.advice);
 | `noteInfo(cfg, ref, { project? })` | `NoteInfo` or `undefined`: one note with body, provenance, findings, flags, decisions. |
 | `recall(cfg, query, { project?, k? })` | `RecallHit[]`: `file`, `name`, `description`, `type`, `snippet`, `ageDays`, `grade`, `cautions`. |
 | `recallPrompts(cfg, query, { k? })` | `PromptHit[]`: `session`, `project`, `ts`, `text`. |
-| `checkDraft(cfg, draft, { project?, k? })` | `DraftCheck`: `related[]` and `advice`. |
+| `checkDraft(cfg, draft, { project?, k?, exclude? })` | `DraftCheck`: `verdict` (`clear`, `update-existing` or `read-first`), `related[]` with each note's age, grade, flags and overlap, and `advice`. `exclude` names a note to leave out, for checking a new version of it. |
+| `memoryWriteAdvice(cfg, hookInput)` | What the write-time hook tells the agent for one `Write` or `Edit` call: a verdict, the notes named and the text. Reads only. |
+| `hookConfig(cfg)` | The entries that register the write-time hook, for the harness settings. |
+| `readHookLog(cfg)` | One entry per firing of the hook on a file in a memory folder. |
 | `findingsFor(cfg, { project?, check? })` | `FindingRow[]`: `file`, `check`, `severity`, `detail`, `related`. |
 | `unsavedLessons(cfg, { project?, sinceDays?, k? })` | `UnsavedLesson[]`: `session`, `ts`, `text`, `kind`. |
 | `tools(cfg, { query?, intent?, kind?, status?, k? })` | `ToolEntry[]`: `name`, `kind`, `scope`, `intent`, `usage`, `status`, `invoke`. |

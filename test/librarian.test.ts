@@ -179,16 +179,108 @@ describe("recall and the pre-write check", () => {
   test("a draft about a subject already on file is pointed at the existing note", () => {
     const res = api.checkDraft(cfg, "The queue now retries a job 7 times after #1410.", { project: PROJECT, now: NOW });
     expect(res.related.map((r) => r.file)).toContain("reference_retry_limit.md");
+    expect(res.verdict).toBe("update-existing");
+    expect(res.related.find((r) => r.file === "reference_retry_limit.md")).toMatchObject({ grade: "B", flags: [], ageDays: 94 });
     expect(res.advice).toContain("do not write a second version");
   });
   test("a draft about something new is cleared to be written", () => {
-    expect(api.checkDraft(cfg, "Zebra crossings xylophone quartz.", { project: PROJECT, now: NOW }).advice).toContain("Nothing on file");
+    expect(api.checkDraft(cfg, "Zebra crossings xylophone quartz.", { project: PROJECT, now: NOW })).toMatchObject({ verdict: "clear", related: [], advice: expect.stringContaining("Nothing on file") });
   });
   test("past prompts are searchable, and standing rules with no note after them are surfaced", () => {
     expect(api.recallPrompts(cfg, "importer retry")[0]!.session).toBe("sess-a");
     const unsaved = api.unsavedLessons(cfg, { now: NOW, sinceDays: 60 });
     // The 09:00 rule was followed by a memory write within the hour; the 11:00 one was not.
     expect(unsaved.map((u) => u.text)).toEqual(["no, never retry the importer more than once"]);
+  });
+});
+
+describe("the write-time hook", () => {
+  const kit = join(import.meta.dir, "..");
+  const at = (file: string) => join(fx.memory, file);
+  const draft = (name: string, description: string, body: string) => `---\nname: ${name}\ndescription: ${description}\nmetadata:\n  type: reference\n---\n\n${body}\n`;
+  const write = (file: string, content: string) => ({ hook_event_name: "PreToolUse", tool_name: "Write", tool_input: { file_path: at(file), content } });
+  const edit = (file: string, old_string: string, new_string: string) => ({ hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: at(file), old_string, new_string } });
+  const secondRetryNote = write("reference_queue_retries.md", draft("queue-retry", "Queue retry limit", "The queue now retries a job 7 times after #1410."));
+
+  test("a new note on a new subject is clear, and nothing is said", () => {
+    const r = api.memoryWriteAdvice(cfg, write("reference_zebra.md", draft("zebra", "Zebra crossings", "Zebra crossings xylophone quartz.")), NOW);
+    expect(r).toMatchObject({ verdict: "clear", project: PROJECT, file: "reference_zebra.md", notes: [] });
+    expect(r.context).toBeUndefined();
+  });
+  test("a second note on a subject already on file names the note to update, with its age and grade", () => {
+    const r = api.memoryWriteAdvice(cfg, secondRetryNote, NOW);
+    expect(r.verdict).toBe("update-existing");
+    expect(r.notes).toContain("reference_retry_limit.md");
+    expect(r.context).toContain("- reference_retry_limit.md (94 days old, grade B): Queue retry limit");
+    expect(r.context).toContain("The write was not blocked.");
+    expect(r.context).toContain("put what is new into the older note and remove the one just written");
+  });
+  test("a note that shares a reference and little else is one to read first", () => {
+    const r = api.memoryWriteAdvice(cfg, write("reference_deploy_timeouts.md", draft("deploy-timeouts", "Deploy script timeouts", "ACME-42 also raised the deploy script timeouts to ninety seconds.")), NOW);
+    expect(r).toMatchObject({ verdict: "read-first", notes: ["reference_cache_key.md"] });
+    expect(r.context).toContain("reference_cache_key.md (14 days old, grade A)");
+    expect(r.context).toContain("Read them.");
+  });
+  test("a rewrite is checked against the other notes, never against itself", () => {
+    const r = api.memoryWriteAdvice(cfg, edit("reference_retry_limit.md", "3 times", "4 times"), NOW);
+    expect(r.verdict).toBe("update-existing");
+    expect(r.notes).toEqual(["reference_retry_limit_v2.md"]);
+    expect(r.context).toContain("is also on file");
+    expect(api.checkDraft(cfg, readFileSync(at("reference_retry_limit.md"), "utf8"), { project: PROJECT, now: NOW }).related.map((x) => x.file)).toContain("reference_retry_limit.md");
+  });
+  test("indexes, files outside a memory folder, flag-only edits and edits that do not apply are skipped", () => {
+    expect(api.memoryWriteAdvice(cfg, write("MEMORY.md", "- [x](x.md)\n"), NOW)).toMatchObject({ verdict: "skipped", why: "an index, not a note" });
+    expect(api.memoryWriteAdvice(cfg, write("index_queue.md", "- [x](x.md)\n"), NOW).verdict).toBe("skipped");
+    const outside = api.memoryWriteAdvice(cfg, { tool_name: "Write", tool_input: { file_path: join(fx.repo, "src/here.ts"), content: "The queue retries a job 7 times after #1410." } }, NOW);
+    expect(outside).toMatchObject({ verdict: "skipped", why: "outside the memory folders" });
+    expect(outside.project).toBeUndefined();
+    expect(api.memoryWriteAdvice(cfg, { tool_name: "Bash", tool_input: { command: "ls" } } as never, NOW).verdict).toBe("skipped");
+    const flagged = api.memoryWriteAdvice(cfg, edit("reference_retry_limit.md", "The queue retries", "> [librarian:stale 2026-12-04] the count changed\n\nThe queue retries"), NOW);
+    expect(flagged).toMatchObject({ verdict: "skipped", why: "only flag lines changed" });
+    expect(api.memoryWriteAdvice(cfg, edit("reference_retry_limit.md", "text that is not there", "x"), NOW).verdict).toBe("skipped");
+  });
+  test("with no index the write goes ahead and the agent is told to scan", () => {
+    const empty = mkdtempSync(join(tmpdir(), "librarian-empty-"));
+    try {
+      const r = api.memoryWriteAdvice({ ...cfg, dataDir: empty }, secondRetryNote, NOW);
+      expect(r.verdict).toBe("no-index");
+      expect(r.context).toContain("Run `librarian scan`");
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  });
+  test("the script answers in the harness's format, always exits 0, and logs the firing without the note's text", () => {
+    const run = (stdin: string) => Bun.spawnSync([process.execPath, "run", join(kit, "bin/hook-memory-write.ts")], { stdin: Buffer.from(stdin), stdout: "pipe", stderr: "pipe", env: { ...process.env } });
+    const ok = run(JSON.stringify(secondRetryNote));
+    expect(ok.exitCode).toBe(0);
+    const out = JSON.parse(ok.stdout.toString());
+    expect(Object.keys(out)).toEqual(["hookSpecificOutput"]);
+    expect(Object.keys(out.hookSpecificOutput)).toEqual(["hookEventName", "additionalContext"]);
+    expect(out.hookSpecificOutput.hookEventName).toBe("PreToolUse");
+    expect(out.hookSpecificOutput.additionalContext).toContain("reference_retry_limit.md");
+    // The note was not written by the hook: it advises, the harness writes.
+    expect(existsSync(at("reference_queue_retries.md"))).toBe(false);
+
+    for (const bad of ["not json", "", JSON.stringify({ tool_name: "Write" }), JSON.stringify({ tool_name: "Write", tool_input: { file_path: 7 } })]) {
+      const res = run(bad);
+      expect(res.exitCode).toBe(0);
+      expect(res.stdout.toString()).toBe("");
+    }
+    const log = api.readHookLog(cfg);
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({ project: PROJECT, file: "reference_queue_retries.md", tool: "Write", verdict: "update-existing" });
+    expect(log[0]!.notes).toContain("reference_retry_limit.md");
+    expect(typeof log[0]!.ms).toBe("number");
+    expect(readFileSync(join(fx.dataDir, "hook.jsonl"), "utf8")).not.toContain("7 times");
+  });
+  test("the settings entry limits the hook to memory notes and names this machine's paths", () => {
+    const h = api.hookConfig(cfg, { bun: "/opt/bun/bin/bun", kit: "/kit" }).PreToolUse[0]!;
+    expect(h.matcher).toBe("Write|Edit");
+    expect(h.hooks).toEqual([
+      { type: "command", if: "Write(~/.claude/projects/*/memory/*.md)", command: "/opt/bun/bin/bun run /kit/bin/hook-memory-write.ts", timeout: 10 },
+      { type: "command", if: "Edit(~/.claude/projects/*/memory/*.md)", command: "/opt/bun/bin/bun run /kit/bin/hook-memory-write.ts", timeout: 10 },
+    ]);
+    expect(api.hookConfig({ ...cfg, claudeHome: "/srv/agent home" }, { bun: "/b", kit: "/k" }).PreToolUse[0]!.hooks[0]!.if).toBe("Write(//srv/agent home/projects/*/memory/*.md)");
   });
 });
 

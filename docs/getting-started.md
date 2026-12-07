@@ -24,7 +24,7 @@ The install script does three things and tells you each one:
 2. links a `librarian` command into `~/.local/bin`;
 3. writes an empty config at `~/.config/agent-librarian/config.json` if you have none.
 
-It does not register the MCP server; it prints the command for that. `bun bin/install.ts --uninstall` removes the two links and keeps your config and data.
+It does not register the MCP server or the write-time hook; it prints what to add for each. `bun bin/install.ts --uninstall` removes the two links and keeps your config and data.
 
 You can skip the install step. Every command works from the kit's folder as `bun run src/cli.ts <command>`.
 
@@ -66,6 +66,12 @@ librarian schedule
 ```
 
 This prints an entry for the machine's scheduler (launchd on macOS, cron elsewhere) and the two commands that install it. The entry runs an offline scan once a day. Nothing is installed until you run those commands. From then on `librarian doctor` shows when a scheduled scan last ran, and `status` warns if scans stop.
+
+## Check notes as they are written
+
+`librarian check` tells a session what is already on file before it writes a note, when the session thinks of running it. The write-time hook runs the same check each time a session writes a file in a memory folder, and tells the agent when a note on the subject exists. It never blocks a write.
+
+The install script prints two entries for the `hooks` object of `~/.claude/settings.json`. Add them when you want the hook, and take them out to turn it off. See [Configuration](configuration.md#the-write-time-hook).
 
 ## What to do with the report
 
