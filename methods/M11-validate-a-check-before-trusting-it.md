@@ -26,6 +26,8 @@
 
 Precision is no longer kept here as a table made by hand. `librarian status --checks` prints it from the decision log of the machine it runs on, and `librarian backfill` completes a pass that was logged before checks were recorded. What the first pass showed, in words: the missing-path check, before its last tightening, and the same-subject pairs were rarely what they suggested; near-duplicates were; and a project note whose work had landed needed attention every time, yet could rarely be archived outright.
 
+A later pass showed a fault in the measurement itself. A reader ruled that a note needed correcting, for a reason one check had found, and said in the same verdict that another check's finding on the note was false. The log had no place for the second half, so the wrong check was credited. A verdict now names its false alarms (step 5), and the table counts them apart.
+
 The four checks added after that pass (a name that left its file, a line past the end of a file, open work on a closed ticket, an option a tool no longer lists) are on trial. Their sample is still to be read; see the follow-ups in [BACKLOG](BACKLOG.md).
 
 That last pair is the reason no check is allowed to act, and the reason the table shows the verdicts beside the share: a check can be right every time about the fact and wrong most of the time about what to do.

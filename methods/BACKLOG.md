@@ -36,7 +36,7 @@ What the sources do not say, so that nobody looks for it there:
 | [M10](M10-one-api-three-wrappers.md) | One set of functions, three thin wrappers (code, CLI, MCP) | used, in code |
 | [M11](M11-validate-a-check-before-trusting-it.md) | Validate a check before trusting it | used; precision is measured in code |
 | [M12](M12-bootstrap-a-new-machine.md) | Bootstrap a new machine | written; run once |
-| [M13](M13-reflect-on-what-sessions-left-unsaved.md) | Reflect: propose notes from what sessions left unsaved | in code; no real candidates read yet |
+| [M13](M13-reflect-on-what-sessions-left-unsaved.md) | Reflect: propose notes from what sessions left unsaved | used, in code; first candidates read |
 
 ## Not yet done
 
@@ -48,10 +48,10 @@ Evidence that only time can give. Each is added to the card named when it exists
 
 | After | Do | Card |
 | --- | --- | --- |
-| two weeks with the write-time hook on | read twenty firings in `hook.jsonl` and say whether the advice was mostly right, and what the thresholds should be | [M07](M07-write-time-check.md) |
+| two weeks with the write-time hook on | read twenty firings in `hook.jsonl` and say whether the advice was mostly right, what the thresholds should be, and whether a small edit of an existing note should draw advice at all | [M07](M07-write-time-check.md) |
 | a month of scheduled scans | say in the first-use paragraph whether a run was ever missed and what the scan log showed | [M02](M02-digest-transcripts-before-they-expire.md) |
 | the first findings of each check on trial | read twenty with `librarian queue --check <finding>`; tighten the check, then give it a weight and take it off the trial list, or remove it if most are false alarms | [M11](M11-validate-a-check-before-trusting-it.md), [M04](M04-deterministic-staleness-checks.md) |
-| the first reflection pass on real sessions | read the first candidates by hand; say what share was worth a note, which kind of candidate earned its place, and whether the investigation threshold fits | [M13](M13-reflect-on-what-sessions-left-unsaved.md) |
+| two more reflection passes on real sessions | say which kind of candidate earned its place, whether the keyword rules can tell a standing rule from an instruction for the task at hand, and whether the investigation threshold fits: the first pass was too small to tell | [M13](M13-reflect-on-what-sessions-left-unsaved.md) |
 
 ## Adding a method
 

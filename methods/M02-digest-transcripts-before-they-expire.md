@@ -17,6 +17,8 @@
 
 **First use.** Subagent transcripts were digested along with the main ones. The notes went back further than the oldest transcript. The prompt history covered that gap for prompts, not for tool use.
 
+The first day with the schedule installed showed two gaps. A note written by a shell command was in no digest, because the reduction read only the harness's file tools: it now reads the write forms of a shell command too. And the printed entry named the runtime by a folder that holds its version number, which the next upgrade removes: see the pitfalls. Whether a run was ever missed is to be said after a month (see the follow-ups in [BACKLOG](BACKLOG.md)).
+
 **Pitfalls.**
 - Parse only the lines you need. A transcript line holding a large tool result is megabytes; test for the record type as a substring before parsing JSON.
 - A subagent's calls are in their own files. Without them, tool usage is undercounted.

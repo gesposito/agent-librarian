@@ -47,6 +47,8 @@ librarian restore <file>
 
 The finding that shaped the design: most project notes whose pull requests had all landed could not be archived outright. They held lessons recorded nowhere else. A rule that archives "finished" notes would have destroyed them.
 
+In a later pass on one project, several verdicts were refresh. A refresh verdict leaves flags on the note, several on one note when several claims are off. The claims were corrected one at a time, and each correction had to take its own flag away and leave the others: a flag can now be removed by a part of its text.
+
 **Pitfalls.**
 - Do not apply while other sessions are writing the same folder. Index edits read the file immediately before writing, but a session holding a stale copy can still write it back.
 - A distilled note's description is what the harness reads to decide when to recall it. Have the reader give a new one with the verdict; the first pass forgot, and every distill decision had to be logged again with one. The index line still has to be reworded by hand.

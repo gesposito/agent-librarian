@@ -35,7 +35,11 @@ librarian reject <proposal-or-candidate> --reason "…"
 
 **Source.** [AM] the pass outside the session "can fill in gaps a session leaves behind"; this is the adding half of that pass, where [M06](M06-librarian-pass.md) is the pruning half. [OYI] "Provenance on every fact": a proposed note carries the prompt it came from into memory. That the pass only proposes, and the owner accepts, is this kit's choice.
 
-**First use.** The pass is tested on synthetic sessions. It has not yet been run on real candidates: how many of the first ones were worth a note is to be added here (see the follow-ups in [BACKLOG](BACKLOG.md)).
+**First use.** The first candidates from real sessions were read one by one by a read-only subagent, and the owner ruled on what it proposed. Few were worth a note. Most of the rest were already recorded, in a note a later session wrote or in the repo's own files. The others were instructions for the task at hand that the keyword rules took for standing rules.
+
+The pass showed two faults of its own, both fixed. One prompt was listed twice, as the end of an investigation and as a rule. And a note written by accepting a proposal took the accepting session's prompt as its trigger, not the prompt the lesson came from.
+
+The sample is too small to say which kind of candidate earns its place, or whether the investigation threshold fits (see the follow-ups in [BACKLOG](BACKLOG.md)).
 
 **Pitfalls.**
 - Candidates are picked by keyword and by counting calls. Both over-collect. The number of candidates says nothing about the number of lessons.
